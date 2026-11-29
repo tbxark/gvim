@@ -84,6 +84,8 @@ func TestDetectLegacy(t *testing.T) {
 		{"chinese text", legacy(t, "gb18030", "你好，世界。这是一个测试。\n"), "gb18030"},
 		{"korean text", legacy(t, "euc-kr", "안녕하세요 세계\n"), "euc-kr"},
 		{"utf-8 wins over legacy", []byte("héllo\n"), "utf-8"},
+		{"ASCII utf-16le without bom", []byte("h\x00e\x00l\x00l\x00o\x00\n\x00"), "utf-16le"},
+		{"ASCII utf-16be without bom", []byte("\x00h\x00e\x00l\x00l\x00o\x00\n"), "utf-16be"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -132,6 +134,7 @@ func TestIsBinary(t *testing.T) {
 		{"empty", nil, false},
 		{"plain text", []byte("hello\tworld\r\n\f\x1b[0m"), false},
 		{"nul in valid utf-8", []byte("ab\x00cd"), true},
+		{"incomplete utf-16 pair", []byte("a\x00b\x00c"), true},
 		{"control byte", []byte("ab\x01cd"), true},
 		{"del byte", []byte("ab\x7fcd"), true},
 		{"legacy text with nul", []byte("caf\xe9\x00"), true},
@@ -139,6 +142,8 @@ func TestIsBinary(t *testing.T) {
 		{"utf-16be bom", []byte{0xfe, 0xff, 0, 'a'}, false},
 		{"utf-8 bom text", []byte("\xef\xbb\xbfabc"), false},
 		{"utf-16le without bom", []byte{'a', 0, 'b', 0, 0xe9, 0, 'c', 0}, false},
+		{"ASCII utf-16le without bom", []byte("h\x00e\x00l\x00l\x00o\x00\n\x00"), false},
+		{"ASCII utf-16be without bom", []byte("\x00h\x00e\x00l\x00l\x00o\x00\n"), false},
 		{"control byte past the sample", append(bytes.Repeat([]byte("a"), sampleSize), 0), false},
 		{"png header", []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"), true},
 	}

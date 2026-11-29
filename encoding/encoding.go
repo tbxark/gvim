@@ -61,7 +61,8 @@ func Names() []string {
 }
 
 // Detect returns the name of the encoding of data. A byte-order mark decides
-// first. Otherwise valid UTF-8 is "utf-8". Any other data goes to detectLegacy,
+// first, then a strong BOM-less UTF-16 pattern. Otherwise valid UTF-8 is "utf-8".
+// Any other data goes to detectLegacy,
 // which guesses UTF-16 without a mark, a CJK encoding or a Windows code page, and
 // answers "windows-1252" when nothing else fits.
 func Detect(data []byte) string {
@@ -72,11 +73,14 @@ func Detect(data []byte) string {
 		return "utf-16le"
 	case bytes.HasPrefix(data, utf16BEBOM):
 		return "utf-16be"
-	case utf8.Valid(data):
-		return "utf-8"
-	default:
-		return detectLegacy(data)
 	}
+	if enc := utf16WithoutBOM(data[:min(len(data), sampleSize)]); enc != "" {
+		return enc
+	}
+	if utf8.Valid(data) {
+		return "utf-8"
+	}
+	return detectLegacy(data)
 }
 
 // Decode converts data in the named encoding to a string. The byte-order mark

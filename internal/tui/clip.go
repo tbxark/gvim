@@ -39,8 +39,11 @@ type htmlCopiedMsg struct {
 // editorPasteMsg carries what the system clipboard held when paste read it. err is the
 // failure of the read, and text is empty when it held nothing.
 type editorPasteMsg struct {
-	text string
-	err  error
+	text   string
+	err    error
+	target documentTarget
+	panel  *mountedPanel
+	owner  palette.Owner
 }
 
 // promptClipNativeGate is the process-wide permission for a native prompt clipboard
@@ -232,9 +235,12 @@ func (m *Model) editorPaste(action string, args map[string]any) (tea.Cmd, bool) 
 		return nil, false
 	}
 	cb := m.dock.Clipboard()
+	target := targetDocument(m.ed.Active())
+	panel := m.plug.panels.get(m.plug.panels.focus)
+	owner := m.workspaceOwner
 	return func() tea.Msg {
 		text, err := cb.Read()
-		return editorPasteMsg{text: text, err: err}
+		return editorPasteMsg{text: text, err: err, target: target, panel: panel, owner: owner}
 	}, true
 }
 
@@ -257,16 +263,16 @@ func (m *Model) clipMessage(msg tea.Msg) (tea.Cmd, bool) {
 		m.promptCopyResult(msg)
 		return nil, true
 	case editorPasteMsg:
-		if len(m.overlays) > 0 {
+		if msg.owner != m.workspaceOwner || len(m.overlays) > 0 {
 			return nil, true
 		}
-		if m.plug.panels.focus != 0 {
-			if msg.err == nil && msg.text != "" {
+		if msg.panel != nil {
+			if m.plug.panels.focus == msg.panel.id && m.plug.panels.get(msg.panel.id) == msg.panel && msg.err == nil && msg.text != "" {
 				m.pastePluginPanel(msg.text)
 			}
 			return nil, true
 		}
-		if !m.editorFocused() {
+		if m.plug.panels.focus != 0 || !msg.target.matches(m.ed.Active()) || !m.editorFocused() {
 			return nil, true
 		}
 		var args map[string]any

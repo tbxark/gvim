@@ -16,6 +16,9 @@ func (e *Editor) applyLargeSave(r document.SaveResult) {
 	d, lg := r.Job.Doc, r.Job.LargeSave()
 	if d.LargeState() == nil || d.Buffer != lg.Buf {
 		// The document was reverted or closed while the file was written.
+		if r.Source != nil {
+			_ = r.Source.Close()
+		}
 		return
 	}
 	l := d.LargeState()
@@ -24,15 +27,22 @@ func (e *Editor) applyLargeSave(r document.SaveResult) {
 		return
 	}
 	d.Disk = r.Disk
-	d.SetEncodingLabel(r.Job.Label)
+	if r.Job.MetadataUnchanged() {
+		d.SetEncodingLabel(r.Job.Label)
+	}
 	l.SaveNote = r.Note
 	if d.Buffer.Version() != lg.Ver {
 		// The buffer goes on reading the old file, which is not the file at the path now.
 		l.Written = document.WrittenOf(r)
+		if r.Source != nil {
+			_ = r.Source.Close()
+		}
 		return
 	}
 	hadHistory := d.Buffer.Stats().HistoryGroups > 0
-	d.MetaDirty = false
+	if r.Job.MetadataUnchanged() {
+		d.MetaDirty = false
+	}
 	if !e.rebaseOnSaved(d, r) {
 		d.Buffer.MarkSaved()
 		if r.Tmp != nil {

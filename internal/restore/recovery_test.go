@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/tbxark/gvim/editor"
@@ -153,6 +154,63 @@ func TestRecoverCrashKeepsWhatItCannotRestore(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(rec+".failed", name)); err != nil {
 		t.Fatalf("the stash of the file that failed was not kept: %v", err)
+	}
+}
+
+func TestRepeatedRecoveryFailuresKeepEveryArchive(t *testing.T) {
+	dir := t.TempDir()
+	rec := filepath.Join(dir, "recovery")
+	for _, text := range []string{"first unsaved text", "second unsaved text"} {
+		name, err := session.StashContent(rec, text)
+		apptest.Must(t, err)
+		apptest.Must(t, session.Save(rec, session.Session{
+			Files: []session.FileState{{Path: dir, StashFile: name}},
+		}))
+		failed, n := recoverCrash(apptest.NewSessionEditor(), rec)
+		if n != 0 || len(failed) != 1 {
+			t.Fatalf("recoverCrash = %d recovered, failed %v", n, failed)
+		}
+		if got, err := os.ReadFile(failed[0].Stash); err != nil || string(got) != text {
+			t.Fatalf("reported stash %q = %q, %v; want %q", failed[0].Stash, got, err, text)
+		}
+	}
+	archives, err := filepath.Glob(rec + ".failed*")
+	apptest.Must(t, err)
+	var texts []string
+	for _, archive := range archives {
+		s, ok, err := session.Load(archive)
+		apptest.Must(t, err)
+		if !ok || len(s.Files) != 1 {
+			t.Fatalf("archive %s has invalid session: %+v", archive, s)
+		}
+		text, err := session.ReadStash(archive, s.Files[0].StashFile)
+		apptest.Must(t, err)
+		texts = append(texts, text)
+	}
+	slices.Sort(texts)
+	if want := []string{"first unsaved text", "second unsaved text"}; !slices.Equal(texts, want) {
+		t.Fatalf("preserved recovery texts = %q, want %q", texts, want)
+	}
+}
+
+func TestRecoveryNoticeNamesActualArchive(t *testing.T) {
+	dir := t.TempDir()
+	root := RecoveryPath(dir)
+	name, err := session.StashContent(root, "unsaved text")
+	apptest.Must(t, err)
+	apptest.Must(t, session.Save(root, session.Session{
+		Files: []session.FileState{{Path: dir, StashFile: name}},
+	}))
+	apptest.Must(t, os.Mkdir(root+".failed", 0o700))
+	notice := RecoverFromCrash(apptest.NewSessionEditor(), dir, true, nil)
+	archives, err := filepath.Glob(root + ".failed-*")
+	apptest.Must(t, err)
+	if len(archives) != 1 {
+		t.Fatalf("archives = %v, want one new archive", archives)
+	}
+	stash := filepath.Join(archives[0], name)
+	if !strings.Contains(notice, stash) {
+		t.Fatalf("notice %q does not identify retained stash %q", notice, stash)
 	}
 }
 

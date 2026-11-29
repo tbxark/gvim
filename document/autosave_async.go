@@ -33,6 +33,14 @@ type SaveJob struct {
 	// large is the stream of a large document, which is written from a snapshot of its
 	// buffer instead of from data. It is nil for any other document. See save_large.go.
 	large *largeSave
+	// metaVersion is the representation choice captured by PlanSave.
+	metaVersion uint64
+}
+
+// MetadataUnchanged reports whether the document still has the encoding and
+// line-ending choices captured by this job, including mixed-ending normalization.
+func (j SaveJob) MetadataUnchanged() bool {
+	return j.Doc.metaVersion == j.metaVersion
 }
 
 // SaveResult is the outcome of running a SaveJob. ApplySaves records it.
@@ -60,7 +68,7 @@ func (r SaveResult) Err() error { return r.err }
 // buffer and encodes the text. A text the codec cannot hold makes a job that fails.
 // The job checks the disk state of path, as a save to the document's own file does.
 func (d *Document) PlanSave(path string, o SaveOptions) SaveJob {
-	job := SaveJob{Doc: d, Name: d.Name(), Path: path, Expect: d.Disk, CheckDisk: true}
+	job := SaveJob{Doc: d, Name: d.Name(), Path: path, Expect: d.Disk, CheckDisk: true, metaVersion: d.metaVersion}
 	if d.binary || d.image != nil {
 		job.err = fmt.Errorf("save %s: %w", path, ErrBinary)
 		return job

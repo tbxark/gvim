@@ -1,6 +1,8 @@
 package restore
 
 import (
+	"errors"
+	"fmt"
 	"github.com/tbxark/gvim/document"
 	"os"
 	"path/filepath"
@@ -176,7 +178,7 @@ func (w *RecoveryWriter) Plan() func() error {
 // It returns the files it could not restore and the number it did. The tab that was
 // active stays active. spent reports that every file was restored, so the copy in dir
 // may go once the text is safe somewhere else. A copy with failures is moved aside to
-// dir+".failed" so the writer, which starts again in dir, does not replace the stashes
+// a fresh dir+".failed*" archive so the writer, which starts again in dir, does not replace the stashes
 // of the files that failed.
 func restoreCrash(ed *editor.Editor, dir string) (failed []Unrestored, n int, spent bool) {
 	s, ok, err := session.Load(dir)
@@ -191,25 +193,46 @@ func restoreCrash(ed *editor.Editor, dir string) (failed []Unrestored, n int, sp
 	if len(failed) == 0 {
 		return nil, len(s.Files), true
 	}
-	moveAside(dir)
+	aside, moveErr := moveAside(dir)
+	for i := range failed {
+		if failed[i].Stash != "" && aside != "" {
+			moved := filepath.Join(aside, filepath.Base(failed[i].Stash))
+			if _, err := os.Stat(moved); err == nil {
+				failed[i].Stash = moved
+			}
+		}
+		if moveErr != nil {
+			failed[i].Err = errors.Join(failed[i].Err, fmt.Errorf("archive recovery copy: %w", moveErr))
+		}
+	}
 	return failed, len(s.Files) - len(failed), false
 }
 
-// moveAside moves the copy in dir to dir+".failed". Only the files move: the legacy
+// moveAside moves the copy in dir to a fresh dir+".failed*" archive without
+// replacing older failed copies. Only the files move: the legacy
 // copy lives in the recovery root itself, next to the per-process directories of the
 // runs that may still be editing, and those must stay where their writers look.
-func moveAside(dir string) {
-	aside := dir + ".failed"
-	_ = os.RemoveAll(aside)
+func moveAside(dir string) (string, error) {
 	entries, err := os.ReadDir(dir)
-	if err != nil || os.Mkdir(aside, 0o700) != nil {
-		return
+	if err != nil {
+		return "", err
 	}
+	aside := dir + ".failed"
+	if err := os.Mkdir(aside, 0o700); errors.Is(err, os.ErrExist) {
+		aside, err = os.MkdirTemp(filepath.Dir(dir), filepath.Base(dir)+".failed-")
+		if err != nil {
+			return "", err
+		}
+	} else if err != nil {
+		return "", err
+	}
+	var moveErr error
 	for _, e := range entries {
 		if !e.IsDir() {
-			_ = os.Rename(filepath.Join(dir, e.Name()), filepath.Join(aside, e.Name()))
+			moveErr = errors.Join(moveErr, os.Rename(filepath.Join(dir, e.Name()), filepath.Join(aside, e.Name())))
 		}
 	}
+	return aside, moveErr
 }
 
 // ClearRecovery empties the copy in dir: a clean exit has nothing to recover.

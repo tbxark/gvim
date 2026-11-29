@@ -46,11 +46,11 @@ func IsBinary(data []byte) bool {
 	if hasBOM(sample) {
 		return false
 	}
-	if validUTF8Sample(sample, len(sample) < len(data)) {
-		return slices.ContainsFunc(sample, isBinaryControl)
-	}
 	if utf16WithoutBOM(sample) != "" {
 		return false
+	}
+	if validUTF8Sample(sample, len(sample) < len(data)) {
+		return slices.ContainsFunc(sample, isBinaryControl)
 	}
 	return slices.ContainsFunc(sample, isBinaryControl)
 }
@@ -73,10 +73,11 @@ func validUTF8Sample(sample []byte, truncated bool) bool {
 	return false
 }
 
-// utf16WithoutBOM returns "utf-16le" or "utf-16be" when over half of the byte
+// utf16WithoutBOM returns "utf-16le" or "utf-16be" when sample has complete byte
+// pairs and over half of the byte
 // pairs of sample are a printable byte next to a NUL, and "" otherwise.
 func utf16WithoutBOM(sample []byte) string {
-	if len(sample) < 4 {
+	if len(sample) < 4 || len(sample)%2 != 0 {
 		return ""
 	}
 	printable := func(b byte) bool { return b >= 0x20 && b <= 0x7e || b >= 0x80 }

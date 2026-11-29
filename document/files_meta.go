@@ -10,6 +10,9 @@ import (
 // document is never saved, so the change would leave it modified with no way to
 // clear it; the choice still applies to a save_as.
 func (d *Document) MarkMetaChanged(changed bool) {
+	if changed {
+		d.metaVersion++
+	}
 	if changed && !d.readOnly && !d.binary {
 		d.MetaDirty = true
 	}

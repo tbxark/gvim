@@ -501,8 +501,14 @@ func (p *Palette) update(msg tea.Msg) tea.Cmd {
 	case previewMsg:
 		p.applyPreview(msg)
 	case fileTickMsg:
-		if msg.Token == p.token && msg.Owner == p.owner && msg.Seq == p.seq && p.inFile {
-			cmd = p.rankCmd(p.seq, p.fileText)
+		if msg.Token == p.token && msg.Owner == p.owner && msg.Seq == p.seq {
+			if p.live {
+				// Consume the tick once: duplicate ticks/results must not fork polling.
+				p.seq++
+				cmd = p.grepCmd(p.seq, p.input.Value())
+			} else if p.inFile {
+				cmd = p.rankCmd(p.seq, p.fileText)
+			}
 		}
 	case tea.MouseClickMsg:
 		cmd = p.click(tea.Mouse(msg))

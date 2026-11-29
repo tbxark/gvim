@@ -55,7 +55,7 @@ func RecoverFromCrash(ed *editor.Editor, sessionDir string, live bool, port tui.
 	failed, n := recoverAbandoned(ed, root, processAlive, protect)
 	switch {
 	case len(failed) > 0:
-		return fmt.Sprintf("recovery: %d file(s) restored; the unsaved text of %d more is kept in the .failed folders of %s", n, len(failed), root)
+		return fmt.Sprintf("recovery: %d file(s) restored; %s", n, RestoreNotice(failed))
 	case n > 0:
 		return fmt.Sprintf("recovered unsaved text of %d file(s) after an unclean exit", n)
 	}

@@ -25,8 +25,9 @@ const (
 // flow is the state of an unsaved-changes flow: what follows it, and the tab it
 // is about. The tags of the dialogs carry it back to the root.
 type flow struct {
-	then  next
-	index int
+	then   next
+	index  int
+	target documentTarget
 }
 
 // The tags the file dialogs carry back. Each one holds the flow it belongs to.
@@ -59,7 +60,7 @@ func (m *Model) requestClose(index int) tea.Cmd {
 	}
 	t.ActivateTab(index)
 	m.syncViewport()
-	m.askUnsaved(flow{then: nextClose, index: index}, m.ed.Tabs()[index].Name)
+	m.askUnsaved(flow{then: nextClose, index: index, target: targetDocument(m.ed.Active())}, m.ed.Tabs()[index].Name)
 	return nil
 }
 
@@ -119,7 +120,7 @@ func (m *Model) saveQuitNext() tea.Cmd {
 		}
 		t.ActivateTab(i)
 		m.syncViewport()
-		f := flow{then: nextQuit, index: i}
+		f := flow{then: nextQuit, index: i, target: targetDocument(m.ed.Active())}
 		if !hasPath(m.ed.Active()) {
 			m.askSaveAs(f)
 			return nil
@@ -150,6 +151,9 @@ func (m *Model) askSaveAs(f flow) {
 	if doc == nil {
 		return
 	}
+	if !f.target.set() {
+		f.target = targetDocument(doc)
+	}
 	prefill := filepath.Join(m.rootDir(), doc.Name()+".txt")
 	if p, ok := doc.(pathEditor); ok && p.FilePath() != "" {
 		prefill = p.FilePath()
@@ -171,6 +175,18 @@ func (m *Model) dialogDone(d dialog.Result) tea.Cmd {
 		m.notice = uiText("gvim.notice.quit_cancelled", "Quit cancelled")
 		return nil
 	case saveAsTag:
+		if tag.f.target.set() && (d.Choice == dialog.ChoiceSave || d.Choice == dialog.ChoiceReplace) {
+			i := m.targetIndex(tag.f.target)
+			if i < 0 {
+				return nil
+			}
+			if i != m.activeTab() {
+				if m.tabPort() == nil {
+					return nil
+				}
+				m.tabPort().ActivateTab(i)
+			}
+		}
 		switch d.Choice {
 		case dialog.ChoiceSave:
 			return m.saveAs(d.Text, false, tag.f)
@@ -188,6 +204,13 @@ func (m *Model) unsavedAnswer(f flow, c dialog.Choice) tea.Cmd {
 	t := m.tabPort()
 	if t == nil {
 		return nil
+	}
+	if f.then == nextClose && f.target.set() && (c == dialog.ChoiceSave || c == dialog.ChoiceDiscard) {
+		f.index = m.targetIndex(f.target)
+		if f.index < 0 {
+			return nil
+		}
+		t.ActivateTab(f.index)
 	}
 	switch c {
 	case dialog.ChoiceSave:
@@ -238,6 +261,12 @@ func (m *Model) afterSave(f flow) tea.Cmd {
 	switch f.then {
 	case nextClose:
 		if t := m.tabPort(); t != nil {
+			if f.target.set() {
+				f.index = m.targetIndex(f.target)
+				if f.index < 0 {
+					return nil
+				}
+			}
 			if err := m.closeTab(t, f.index, false); err != nil {
 				m.notice = err.Error()
 			}

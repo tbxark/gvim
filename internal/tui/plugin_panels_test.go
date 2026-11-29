@@ -271,7 +271,12 @@ func TestFocusClearingPasteRoutingAndBufferCloseLifecycle(t *testing.T) {
 
 	// Pasting while the widget panel holds focus must route to WidgetText, never the editor.
 	m.Update(tea.PasteMsg{Content: "XY"})
-	m.Update(editorPasteMsg{text: "Z"})
+	m.SetDock(DockPorts{Clipboard: recClipboard{text: "Z"}})
+	cmd, ok := m.editorPaste("paste", nil)
+	if !ok {
+		t.Fatal("panel clipboard read did not start")
+	}
+	settleAll(m, cmd)
 	if got := m.ed.Active().Line(0); got != beforeEd {
 		t.Fatalf("editor line changed during panel paste: got %q, want %q", got, beforeEd)
 	}

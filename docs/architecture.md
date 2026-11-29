@@ -183,7 +183,7 @@ bash tools/import_rules_check.sh  # IMPORT_RULES_OK
 | `pluginapi` | The plugin contract: plain types (`api.go`, the tier-1a `widgetapi.go` spec types, action popups, prompt suggestions, the all-files diagnostics shape), `Host`/`Runtime` interfaces, error codes, `Unsupported`. | stdlib only; imported by `internal/tui`, `internal/app` and `plugin`. |
 | `plugin` | Lua plugin runtime: sandbox, tasks and the yield protocol, budgets/strikes, `gvim.*` API installers, data libraries, loader/lifecycle. `doc.go` holds the file map. | `plugin/bundled` (embedded Lua), `plugin/plugintest` (fake host harness), `plugin/pattern` (Lua pattern matcher), `plugin/hostos` (OS port). |
 | `plugin/hostos` | The plugin OS port: files, processes and watchers (`OS`, `Dirs`, `Proc*`, `Watch*`, `NopOS`). | Implemented by `internal/pluginhost`, which is why it is a separate package from the runtime. |
-| `commands` | The command registry and palette model: generated Fresh command table, palette query modes, availability rules, filtering. | Feeds the command palette; keymap-aware. |
+| `commands` | The command registry and palette model: hand-maintained native command table, palette query modes, availability rules, filtering. | Feeds the command palette; keymap-aware. |
 
 ## 4. Inside the big packages
 
@@ -233,7 +233,7 @@ surface on `x/ansi`), `space` (padding, text fitting, `Rect`, the shared card
 geometry `CardWidth`/`CardBox`, and the shared click counter, scrollbar thumb and
 checkbox widgets), `style` (theme → lipgloss
 styles and syntax-kind foregrounds; the only place that happens), `icons` (Nerd Font glyphs), `editorpane`
-(paints the text area; pure renderer, no tea), `menubar` (menu bar + dropdowns; generated
+(paints the text area; pure renderer, no tea), `menubar` (menu bar + dropdowns; hand-maintained
 menu table), `explorer` (file-tree panel), `palette` (command palette overlay), `find`
 (find bar), `prompt` (the centred prompt cards), `browser` (file/folder browser), `picker`
 (plugin list picker), `popup` (anchored list popup), `ctxmenu` (right-click menu),

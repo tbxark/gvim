@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -97,7 +98,7 @@ func TestDecodeSemanticTokensCountsUTF16Columns(t *testing.T) {
 }
 
 // TestApplySemanticTokenEdits checks the delta application: an edit cuts a run of
-// the old data and inserts the new one, and a later edit sees the shortened data.
+// the old data and inserts the new one. All offsets refer to the original data.
 func TestApplySemanticTokenEdits(t *testing.T) {
 	t.Parallel()
 	old := []uint32{0, 0, 3, 1, 0, 0, 4, 2, 2, 0, 1, 0, 1, 3, 0}
@@ -121,11 +122,43 @@ func TestApplySemanticTokenEdits(t *testing.T) {
 			edits: []protocol.SemanticTokensEdit{{Start: 15, DeleteCount: 0, Data: []uint32{1, 0, 2, 1, 0}}},
 			want:  []uint32{0, 0, 3, 1, 0, 0, 4, 2, 2, 0, 1, 0, 1, 3, 0, 1, 0, 2, 1, 0},
 		},
+		{
+			name: "ascending insert and delete",
+			edits: []protocol.SemanticTokensEdit{
+				{Start: 0, Data: []uint32{9, 8}},
+				{Start: 5, DeleteCount: 5},
+			},
+			want: []uint32{9, 8, 0, 0, 3, 1, 0, 1, 0, 1, 3, 0},
+		},
+		{
+			name: "unsorted multiple insertions and deletions",
+			edits: []protocol.SemanticTokensEdit{
+				{Start: 5, DeleteCount: 5, Data: []uint32{9}},
+				{Start: 0, DeleteCount: 2},
+				{Start: 10, DeleteCount: 1, Data: []uint32{8, 7}},
+			},
+			want: []uint32{3, 1, 0, 9, 8, 7, 0, 1, 3, 0},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := applySemanticTokenEdits(old, tt.edits); !slices.Equal(got, tt.want) {
+			before := slices.Clone(old)
+			editsBefore := slices.Clone(tt.edits)
+			for i := range editsBefore {
+				editsBefore[i].Data = slices.Clone(editsBefore[i].Data)
+			}
+			got := applySemanticTokenEdits(old, tt.edits)
+			if !slices.Equal(got, tt.want) {
 				t.Fatalf("data = %v, want %v", got, tt.want)
+			}
+			if !slices.Equal(old, before) || !reflect.DeepEqual(tt.edits, editsBefore) {
+				t.Fatal("delta application mutated its inputs")
+			}
+			if len(got) > 0 {
+				got[0]++
+			}
+			if !slices.Equal(old, before) || !reflect.DeepEqual(tt.edits, editsBefore) {
+				t.Fatal("delta output aliases an input")
 			}
 		})
 	}

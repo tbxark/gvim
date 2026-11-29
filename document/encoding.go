@@ -48,7 +48,8 @@ const byteOrderMark = "\ufeff"
 var bomCodecs = map[string]bool{"utf-8-bom": true, "utf-16le": true, "utf-16be": true}
 
 // decodeFile returns the text of the file data and the name of the encoding it
-// is read with. Valid UTF-8 is decoded as utf-8. A leading byte-order mark is
+// is read with. Strong BOM-less UTF-16 patterns take precedence over valid UTF-8;
+// otherwise valid UTF-8 is decoded as utf-8. A leading byte-order mark is
 // removed from the text and the codec is utf-8-bom, so that the save writes the
 // mark back. Other data gets the encoding that encoding.Detect picks, and is
 // decoded with it. When that fails and the detected encoding is windows-1252,
@@ -61,13 +62,13 @@ var bomCodecs = map[string]bool{"utf-8-bom": true, "utf-16le": true, "utf-16be":
 // not retried in iso-8859-1, so broken UTF-16 and undefined windows-1252 bytes stay
 // refused.
 func decodeFile(data []byte) (text, codec string, err error) {
-	if utf8.Valid(data) {
+	codec = encoding.Detect(data)
+	if (codec == DefaultCodec || codec == "utf-8-bom") && utf8.Valid(data) {
 		if rest, ok := strings.CutPrefix(string(data), byteOrderMark); ok {
 			return rest, "utf-8-bom", nil
 		}
 		return string(data), DefaultCodec, nil
 	}
-	codec = encoding.Detect(data)
 	candidates := []string{codec}
 	switch codec {
 	case "windows-1252":

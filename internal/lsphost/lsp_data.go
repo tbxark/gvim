@@ -1,6 +1,7 @@
 package lsphost
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -249,6 +250,11 @@ func stringValue(v *string) string {
 // applySemanticTokenEdits applies a semantic token delta to the previous data.
 func applySemanticTokenEdits(data []uint32, edits []protocol.SemanticTokensEdit) []uint32 {
 	out := slices.Clone(data)
+	// Every edit addresses the original data, independent of the incoming order.
+	edits = slices.Clone(edits)
+	slices.SortStableFunc(edits, func(a, b protocol.SemanticTokensEdit) int {
+		return cmp.Compare(b.Start, a.Start)
+	})
 	for _, edit := range edits {
 		start := min(int(edit.Start), len(out))
 		del := min(int(edit.DeleteCount), len(out)-start)

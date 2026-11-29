@@ -1,12 +1,15 @@
 package plugin_test
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/tbxark/gvim/plugin"
+	"github.com/tbxark/gvim/plugin/hostos"
 	"github.com/tbxark/gvim/plugin/plugintest"
 )
 
@@ -40,6 +43,202 @@ func workspaceValue(t *testing.T, fos *plugintest.FakeOS, path, pluginName, key 
 }
 
 const workspaceStatePath = "/sessions/aaaa/plugin-state.json"
+
+func TestWorkspaceStateStopPreservesPendingCleanReentry(t *testing.T) {
+	for _, seed := range []struct {
+		name string
+		data []byte
+	}{
+		{name: "nil seed"},
+		{name: "stale seed", data: []byte(`{"version":1,"plugins":{"t":{"k":"stale"}}}`)},
+	} {
+		t.Run(seed.name, func(t *testing.T) {
+			fos := plugintest.NewFakeOS()
+			h := startWorkspace(t, fos, workspaceStatePath, nil, `
+T.command("set", function() gvim.state.set("k", "A") end)`)
+			if err := h.Run("t.set", nil); err != nil {
+				t.Fatal(err)
+			}
+			h.RT.SwitchWorkspaceState("/sessions/bbbb/plugin-state.json", nil, false)
+			held, _ := h.RT.Drain(time.Second)
+			if len(held) != 1 || held[0].Run == nil {
+				t.Fatalf("want one pending A write, got %+v", held)
+			}
+			st, _, err := plugin.ParseWorkspaceState(seed.data)
+			if err != nil {
+				t.Fatal(err)
+			}
+			h.RT.SwitchWorkspaceState(workspaceStatePath, st, false)
+			// No mutation after reentry: its seed is not newer than the pending
+			// snapshot captured when A was left.
+			h.RT.Stop()
+			if v, ok := workspaceValue(t, fos, workspaceStatePath, "t", "k"); !ok || v != "A" {
+				t.Fatalf("clean reentry Stop state = %v, %v; want A", v, ok)
+			}
+			fos.SetFile(workspaceStatePath, `{"version":1,"plugins":{"t":{"k":"sentinel"}}}`)
+			held[0].Run(context.Background())
+			if v, ok := workspaceValue(t, fos, workspaceStatePath, "t", "k"); !ok || v != "sentinel" {
+				t.Fatalf("late pending Work overwrote Stop: %v, %v", v, ok)
+			}
+		})
+	}
+}
+
+func TestWorkspaceStateStopFlushesPreviousNamespace(t *testing.T) {
+	for _, next := range []string{"/sessions/bbbb/plugin-state.json", ""} {
+		t.Run(next, func(t *testing.T) {
+			fos := plugintest.NewFakeOS()
+			h := startWorkspace(t, fos, workspaceStatePath, nil, `
+T.command("set", function() gvim.state.set("k", "A") end)`)
+			if err := h.Run("t.set", nil); err != nil {
+				t.Fatal(err)
+			}
+			h.RT.SwitchWorkspaceState(next, nil, false)
+			held, _ := h.RT.Drain(time.Second)
+			if len(held) != 1 || held[0].Run == nil {
+				t.Fatalf("want one previous-namespace write, got %+v", held)
+			}
+			h.RT.Stop()
+			if v, ok := workspaceValue(t, fos, workspaceStatePath, "t", "k"); !ok || v != "A" {
+				t.Fatalf("previous namespace after Stop = %v, %v; want A", v, ok)
+			}
+			fos.SetFile(workspaceStatePath, `{"version":1,"plugins":{"t":{"k":"sentinel"}}}`)
+			held[0].Run(context.Background())
+			if v, ok := workspaceValue(t, fos, workspaceStatePath, "t", "k"); !ok || v != "sentinel" {
+				t.Fatalf("late previous-namespace Work overwrote Stop: %v, %v", v, ok)
+			}
+		})
+	}
+}
+
+func TestWorkspaceStateStopFlushesHeldWrite(t *testing.T) {
+	for _, changed := range []bool{false, true} {
+		t.Run(map[bool]string{false: "unchanged", true: "newer snapshot"}[changed], func(t *testing.T) {
+			fos := plugintest.NewFakeOS()
+			h := startWorkspace(t, fos, workspaceStatePath, nil, `
+T.command("set", function(ctx) gvim.state.set("k", ctx.args.v) end)`)
+			if err := h.Run("t.set", map[string]any{"v": "old"}); err != nil {
+				t.Fatal(err)
+			}
+			held := h.AdvanceHold(time.Second)
+			if len(held) != 1 || held[0].Run == nil {
+				t.Fatalf("want one held write, got %+v", held)
+			}
+			want := "old"
+			if changed {
+				want = "latest"
+				if err := h.Run("t.set", map[string]any{"v": want}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			h.RT.Stop()
+			if v, ok := workspaceValue(t, fos, workspaceStatePath, "t", "k"); !ok || v != want {
+				t.Fatalf("state after Stop = %v, %v; want %q", v, ok, want)
+			}
+			fos.SetFile(workspaceStatePath, `{"version":1,"plugins":{"t":{"k":"sentinel"}}}`)
+			held[0].Run(context.Background())
+			if v, ok := workspaceValue(t, fos, workspaceStatePath, "t", "k"); !ok || v != "sentinel" {
+				t.Fatalf("late Work overwrote Stop: %v, %v", v, ok)
+			}
+		})
+	}
+}
+
+type heldWorkspaceOS struct {
+	*plugintest.FakeOS
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (o *heldWorkspaceOS) WriteFile(ctx context.Context, path string, data []byte, opts hostos.WriteOptions) error {
+	if strings.Contains(string(data), `"old"`) {
+		close(o.entered)
+		<-o.release
+	}
+	return o.FakeOS.WriteFile(ctx, path, data, opts)
+}
+
+func TestWorkspaceStateReentrySerializesWriters(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		fos := plugintest.NewFakeOS()
+		osys := &heldWorkspaceOS{FakeOS: fos, entered: make(chan struct{}), release: make(chan struct{})}
+		h := start(t, `local gvim = require "gvim"
+T.command("set", function(ctx) gvim.state.set("k", ctx.args.v) end)`,
+			plugintest.Options{OS: osys, WorkspaceStateFile: workspaceStatePath})
+		if err := h.Run("t.set", map[string]any{"v": "old"}); err != nil {
+			t.Fatal(err)
+		}
+		held := h.AdvanceHold(time.Second)
+		if len(held) != 1 || held[0].Run == nil {
+			t.Fatalf("want one held write, got %+v", held)
+		}
+		finished := make(chan struct{})
+		go func() {
+			defer close(finished)
+			held[0].Run(context.Background())
+		}()
+		<-osys.entered
+		h.RT.SwitchWorkspaceState("/sessions/bbbb/plugin-state.json", nil, false)
+		h.RT.SwitchWorkspaceState(workspaceStatePath, nil, false)
+		if err := h.Run("t.set", map[string]any{"v": "latest"}); err != nil {
+			t.Fatal(err)
+		}
+		newer := h.AdvanceHold(time.Second)
+		if len(newer) != 1 || newer[0].Run == nil {
+			t.Fatalf("want one newer write, got %+v", newer)
+		}
+		go func() {
+			synctest.Wait()
+			close(osys.release)
+		}()
+		h.RunWork(newer)
+		<-finished
+		if v, ok := workspaceValue(t, fos, workspaceStatePath, "t", "k"); !ok || v != "latest" {
+			t.Fatalf("state after reentry writers = %v, %v; want latest", v, ok)
+		}
+		h.RT.Stop()
+		if v, ok := workspaceValue(t, fos, workspaceStatePath, "t", "k"); !ok || v != "latest" {
+			t.Fatalf("Stop replayed an obsolete pending writer: %v, %v", v, ok)
+		}
+	})
+}
+
+func TestWorkspaceStateStopWaitsForActiveWriter(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		fos := plugintest.NewFakeOS()
+		osys := &heldWorkspaceOS{FakeOS: fos, entered: make(chan struct{}), release: make(chan struct{})}
+		h := start(t, `local gvim = require "gvim"
+T.command("set", function(ctx) gvim.state.set("k", ctx.args.v) end)`,
+			plugintest.Options{OS: osys, WorkspaceStateFile: workspaceStatePath})
+		if err := h.Run("t.set", map[string]any{"v": "old"}); err != nil {
+			t.Fatal(err)
+		}
+		held := h.AdvanceHold(time.Second)
+		if len(held) != 1 || held[0].Run == nil {
+			t.Fatalf("want one held write, got %+v", held)
+		}
+		finished := make(chan struct{})
+		go func() {
+			defer close(finished)
+			held[0].Run(context.Background())
+		}()
+		<-osys.entered
+		if err := h.Run("t.set", map[string]any{"v": "latest"}); err != nil {
+			t.Fatal(err)
+		}
+		go func() {
+			// Release the old writer only once Stop is blocked waiting for it
+			// (or has incorrectly returned). No wall-clock sleeps are involved.
+			synctest.Wait()
+			close(osys.release)
+		}()
+		h.RT.Stop()
+		<-finished
+		if v, ok := workspaceValue(t, fos, workspaceStatePath, "t", "k"); !ok || v != "latest" {
+			t.Fatalf("state after active writer and Stop = %v, %v; want latest", v, ok)
+		}
+	})
+}
 
 // TestWorkspaceStateIsPerRuntime: two runtimes with different workspace files keep their
 // gvim.state independent, write ONE versioned workspace file each, and never fall back to

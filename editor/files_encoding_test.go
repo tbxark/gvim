@@ -18,6 +18,8 @@ func TestLegacyEncodingsOpenWithTheirLabel(t *testing.T) {
 		{"windows-1251", "\xcf\xf0\xe8\xe2\xe5\xf2, \xcc\xe8\xf0\n", "Привет, Мир\n", "Windows-1251"},
 		{"gb18030", "\xc4\xe3\xba\xc3\xa3\xac\xca\xc0\xbd\xe7\xa1\xa3\xd5\xe2\xca\xc7\xd2\xbb\xb8\xf6\xb2\xe2\xca\xd4\xa1\xa3\n", "你好，世界。这是一个测试。\n", "GB18030"},
 		{"euc-kr", "\xbe\xc8\xb3\xe7\xc7\xcf\xbc\xbc\xbf\xe4 \xbc\xbc\xb0\xe8\n", "안녕하세요 세계\n", "EUC-KR"},
+		{"utf-16le-nobom", "h\x00e\x00l\x00l\x00o\x00\n\x00", "hello\n", "UTF-16 LE"},
+		{"utf-16be-nobom", "\x00h\x00e\x00l\x00l\x00o\x00\n", "hello\n", "UTF-16 BE"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.Name, func(t *testing.T) {

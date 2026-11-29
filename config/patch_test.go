@@ -20,6 +20,22 @@ func patched(t *testing.T, body string, edits []Edit) string {
 	return string(data)
 }
 
+func TestValidateEditsRejectsNonObjectParents(t *testing.T) {
+	t.Parallel()
+	for _, raw := range []string{"null", "false", "1", `"text"`, "[]"} {
+		t.Run(raw, func(t *testing.T) {
+			t.Parallel()
+			diags := ValidateEdits([]Edit{
+				{Path: []string{"editor"}, Raw: []byte(raw)},
+				{Path: []string{"editor", "tab_size"}, Raw: []byte("4")},
+			}, false)
+			if len(diags) != 1 || !strings.Contains(diags[0].String(), "must be a JSON object") {
+				t.Fatalf("ValidateEdits = %v, want non-object parent diagnostic", diags)
+			}
+		})
+	}
+}
+
 // loadPatched writes body (patched) to a temporary config file and loads it.
 func loadPatched(t *testing.T, body string, edits []Edit) Config {
 	t.Helper()

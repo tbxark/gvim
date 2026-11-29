@@ -51,11 +51,15 @@ func (e *Editor) ApplySaves(results []document.SaveResult) error {
 		if d.Ends != nil {
 			d.Ends = r.Job.Ends
 		}
-		d.SetEncodingLabel(r.Job.Label)
+		if r.Job.MetadataUnchanged() {
+			d.SetEncodingLabel(r.Job.Label)
+		}
 		d.Disk = r.Disk
 		if d.ContentMark() == (document.ContentMark{Text: r.Job.Text}) {
 			d.Buffer.MarkSaved()
-			d.MetaDirty = false
+			if r.Job.MetadataUnchanged() {
+				d.MetaDirty = false
+			}
 		}
 	}
 	return errors.Join(errs...)

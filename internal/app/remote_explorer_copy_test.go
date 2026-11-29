@@ -230,6 +230,62 @@ func TestRemotePasteConflictOverwriteDirectory(t *testing.T) {
 	}
 }
 
+func TestRemoteOverwriteRefusesAncestorOfSource(t *testing.T) {
+	for _, op := range []string{"copy", "copy-as", "move-as"} {
+		t.Run(op, func(t *testing.T) {
+			fake := newRemoteOpsFake().
+				put("/remote/w/a/", "").
+				put("/remote/w/a/a/", "").
+				put("/remote/w/a/a/payload", "source").
+				put("/remote/w/a/keep", "destination")
+			ops, _ := fake.ops(true)
+			ctx := context.Background()
+			var err error
+			switch op {
+			case "copy":
+				_, err = ops.Copy(ctx, "/remote/w/a/a", "/remote/w", expanel.ConflictOverwrite)
+			case "copy-as":
+				_, err = ops.CopyAs(ctx, "/remote/w/a/a", "/remote/w", "a", expanel.ConflictOverwrite)
+			case "move-as":
+				_, err = ops.MoveAs(ctx, "/remote/w/a/a", "/remote/w", "a", expanel.ConflictOverwrite)
+			}
+			if err == nil || !strings.Contains(err.Error(), "contains the source") {
+				t.Errorf("ancestor overwrite error = %v", err)
+			}
+			if got := string(fake.files["/remote/w/a/a/payload"]); got != "source" {
+				t.Errorf("source after refusal = %q", got)
+			}
+			if got := string(fake.files["/remote/w/a/keep"]); got != "destination" {
+				t.Errorf("destination after refusal = %q", got)
+			}
+			if len(fake.removes) != 0 || len(fake.writes) != 0 || len(fake.mkdirs) != 0 {
+				t.Fatalf("refused overwrite mutated tree: removes=%v writes=%v mkdirs=%v", fake.removes, fake.writes, fake.mkdirs)
+			}
+		})
+	}
+}
+
+func TestRemoteOverwriteValidatesSourceBeforeRemoval(t *testing.T) {
+	fake := newRemoteOpsFake().
+		put("/remote/w/src/", "").
+		put("/remote/w/src/link-target", "source").
+		put("/remote/w/dst/", "").
+		put("/remote/w/dst/src/", "").
+		put("/remote/w/dst/src/keep", "destination")
+	fake.putSymlink("/remote/w/src/link", "/remote/w/src/link-target")
+	ops, _ := fake.ops(true)
+	_, err := ops.Copy(context.Background(), "/remote/w/src", "/remote/w/dst", expanel.ConflictOverwrite)
+	if err == nil || !strings.Contains(err.Error(), "symbolic link") {
+		t.Fatalf("overwrite error = %v, want unsupported symlink", err)
+	}
+	if got := string(fake.files["/remote/w/dst/src/keep"]); got != "destination" {
+		t.Fatalf("invalid source destroyed destination: %q", got)
+	}
+	if len(fake.removes) != 0 || len(fake.writes) != 0 {
+		t.Fatalf("invalid source mutated destination: removes=%v writes=%v", fake.removes, fake.writes)
+	}
+}
+
 // TestRemoteCopyAsRename checks the conflict prompt's rename choice copies under the given
 // name (and refuses a name that is now taken, so the prompt can run again).
 func TestRemoteCopyAsRename(t *testing.T) {

@@ -1031,6 +1031,8 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			break
 		}
 		if panelCmd, taken := m.pluginPanelMouse(msg); taken {
+			// A panel may consume the release, but the root gesture must still end.
+			m.drag = drag{}
 			cmd = panelCmd
 			break
 		}

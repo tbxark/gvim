@@ -268,7 +268,7 @@ func setNested(m map[string]json.RawMessage, path []string, raw json.RawMessage)
 	}
 	next := make(map[string]json.RawMessage)
 	if existing, ok := m[key]; ok {
-		if err := json.Unmarshal(existing, &next); err != nil {
+		if err := json.Unmarshal(existing, &next); err != nil || next == nil {
 			return fmt.Errorf("%s: must be a JSON object", key)
 		}
 	}

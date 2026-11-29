@@ -157,6 +157,9 @@ type Document struct {
 	// last save, which leaves the text as it is but changes the file. See
 	// markMetaChanged.
 	MetaDirty bool
+	// metaVersion advances on each encoding or line-ending choice that changes the
+	// file representation, so an in-flight save cannot clear a newer choice.
+	metaVersion uint64
 	// findRange limits the find actions to this range when it is set. See
 	// doc_search.go.
 	FindRange *buffer.Selection
@@ -607,13 +610,17 @@ func (d *Document) fileText(text string) string {
 }
 
 // TidyForSave applies the save-time options to the buffer, so the text written
-// is the text the buffer holds afterwards. The edits form one undo step. The
+// is the text the buffer holds afterwards. Read-only text is left untouched,
+// including when Save As exports it. The edits form one undo step. The
 // caret and selection are kept inside the text they were on. A large document is
 // tidied only when its index is complete, because the last line is not known before,
 // and only with the final newline: trimming would edit every line of the file. A
 // refused edit leaves the document as it is: the file is saved without that change,
 // and the status after the save says so (see Document.SavedStatus).
 func (d *Document) TidyForSave(o SaveOptions) {
+	if d.ReadOnly() {
+		return
+	}
 	if !o.TrimTrailingWhitespace && !o.EnsureFinalNewline {
 		return
 	}

@@ -16,7 +16,46 @@ import (
 
 	"github.com/tbxark/gvim/atomicfile"
 	"github.com/tbxark/gvim/buffer"
+	"github.com/tbxark/gvim/buffer/buffertest"
 )
+
+func TestLargeSaveClosesSourceWhenResultCannotBeAdopted(t *testing.T) {
+	t.Parallel()
+	for _, changedBuffer := range []bool{false, true} {
+		name := "newer edits"
+		if changedBuffer {
+			name = "replaced buffer"
+		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e, d := openIndexed(t, largeOptions(), lineText(150))
+			d.Buffer.Insert(buffer.Pos{}, "first ")
+			p, err := e.PlanSave()
+			if err != nil {
+				t.Fatal(err)
+			}
+			results := p.Run()
+			src := buffertest.NewMemSource([]byte("first " + lineText(150)))
+			t.Cleanup(func() { _ = src.Close() })
+			results[0].Source = src
+			if changedBuffer {
+				old := d.Buffer
+				d.SetBuffer(buffer.New("replacement\n"))
+				if err := old.Close(); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				d.Buffer.Insert(buffer.Pos{}, "newer ")
+			}
+			if err := e.ApplySavePlan(p, results); err != nil {
+				t.Fatal(err)
+			}
+			if !src.Closed() {
+				t.Error("unused saved source was not closed")
+			}
+		})
+	}
+}
 
 // tempFiles lists the temporary files of a save that are left in dir.
 func tempFiles(t *testing.T, dir string) []string {

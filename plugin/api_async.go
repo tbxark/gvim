@@ -287,6 +287,12 @@ func awaitTaskWait(c *awaitCall) {
 			if stop != nil {
 				stop()
 			}
+			for i, x := range target.waiters {
+				if x == tok {
+					target.waiters = append(target.waiters[:i:i], target.waiters[i+1:]...)
+					return
+				}
+			}
 		},
 	})
 }

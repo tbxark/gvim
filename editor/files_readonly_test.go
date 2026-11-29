@@ -48,6 +48,59 @@ func TestBinaryFileOpensReadOnlyAndNeverAsGarbage(t *testing.T) {
 	}
 }
 
+func TestReadOnlySaveAsDoesNotTidyProtectedText(t *testing.T) {
+	t.Parallel()
+	for _, large := range []bool{false, true} {
+		name := "normal"
+		if large {
+			name = "large"
+		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			opts := Options{TrimTrailingWhitespace: true, EnsureFinalNewline: true}
+			content := "protected \t\nlast  "
+			var e *Editor
+			var d *document.Document
+			if large {
+				opts = largeOptions()
+				opts.TrimTrailingWhitespace, opts.EnsureFinalNewline = true, true
+				content = lineText(150) + content
+				e, d = openIndexed(t, opts, content)
+			} else {
+				e, _ = openFixture(t, opts, content)
+				d = e.Active()
+			}
+			d.SetReadOnly(true)
+			version := d.Buffer.Version()
+			history := d.Buffer.Stats().HistoryGroups
+			oldPath := d.Path
+			path := filepath.Join(t.TempDir(), "copy.txt")
+			p, err := e.PlanSaveAs(path, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := d.Buffer.Text(); got != content {
+				t.Errorf("planning changed protected text to %q", got)
+			}
+			if d.Buffer.Version() != version || d.Buffer.Stats().HistoryGroups != history {
+				t.Error("planning changed protected buffer history")
+			}
+			if err := e.ApplySavePlan(p, p.Run()); err != nil {
+				t.Fatal(err)
+			}
+			if got := readFile(t, path); got != content {
+				t.Errorf("copy = %q, want protected text %q", got, content)
+			}
+			if got := readFile(t, oldPath); got != content {
+				t.Error("source file changed")
+			}
+			if d.Buffer.Text() != content || !d.ReadOnly() {
+				t.Error("SaveAs changed protected buffer text or read-only state")
+			}
+		})
+	}
+}
+
 func TestBinaryStaysReadOnlyAfterReloadWithEncoding(t *testing.T) {
 	t.Parallel()
 	e, _ := openFixture(t, Options{}, "ab\x00cd\n")

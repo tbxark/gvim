@@ -157,6 +157,7 @@ var errRemoteExplorerNoExclusiveCopy = errors.New("this backend cannot create a 
 
 // transfer is the shared Copy/CopyAs/Move/MoveAs implementation.
 func (o *remoteExplorerOps) transfer(ctx context.Context, src, dstDir, name string, move bool, c expanel.Conflict, gateOp string) (string, error) {
+	src, dstDir = path.Clean(src), path.Clean(dstDir)
 	if err := o.check(); err != nil {
 		return "", err
 	}
@@ -189,6 +190,8 @@ func (o *remoteExplorerOps) transfer(ctx context.Context, src, dstDir, name stri
 			return "", fmt.Errorf("remote copy: %w", err)
 		}
 	}
+	limits := remoteCopyDefaultLimits
+	var nodes []remoteCopyNode
 	if name == "" && sameDir && !move {
 		name, err = o.uniqueCopyName(opCtx, dstDir, path.Base(src))
 		if err != nil {
@@ -201,6 +204,9 @@ func (o *remoteExplorerOps) transfer(ctx context.Context, src, dstDir, name stri
 		dst := path.Join(dstDir, name)
 		if path.Clean(dst) == path.Clean(src) {
 			return "", fmt.Errorf("remote copy: source and destination are the same: %s", src)
+		}
+		if strings.HasPrefix(src, dst+"/") {
+			return "", fmt.Errorf("remote copy: destination %s contains the source %s", dst, src)
 		}
 		dstOK, dstStat, err := o.exists(opCtx, dst)
 		if err != nil {
@@ -216,6 +222,10 @@ func (o *remoteExplorerOps) transfer(ctx context.Context, src, dstDir, name stri
 				}
 				return dst, nil
 			case expanel.ConflictOverwrite:
+				nodes, err = o.planCopy(opCtx, src, st, limits)
+				if err != nil {
+					return "", err
+				}
 				muts := authority.Mutations(o.currentFiles())
 				if muts == nil {
 					return "", errors.New("remote file operations: the backend does not support changing the tree")
@@ -229,10 +239,11 @@ func (o *remoteExplorerOps) transfer(ctx context.Context, src, dstDir, name stri
 		}
 	}
 	dst := path.Join(dstDir, name)
-	limits := remoteCopyDefaultLimits
-	nodes, err := o.planCopy(opCtx, src, st, limits)
-	if err != nil {
-		return "", err
+	if nodes == nil {
+		nodes, err = o.planCopy(opCtx, src, st, limits)
+		if err != nil {
+			return "", err
+		}
 	}
 	if c != expanel.ConflictOverwrite {
 		if err := o.requireExclusiveCopy(dst, nodes); err != nil {

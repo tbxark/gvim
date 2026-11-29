@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -239,6 +240,7 @@ type GrepResultMsg struct {
 	Err       error
 	Notice    string // non-fatal degradation/cap explanation from the adapter
 	Truncated bool   // the adapter's result is incomplete
+	Loading   bool   // the file snapshot is incomplete; poll again after this result
 	Owner     Owner
 }
 
@@ -563,9 +565,10 @@ func (p *Palette) grepCmd(seq int, text string) tea.Cmd {
 	contextGrep, cancellable := g.(ContextGrepper)
 	run := func(ctx context.Context) tea.Msg {
 		req := GrepRequest{Root: root, Text: text, Query: query, Sources: sources, Limit: grepLimit}
+		loading := false
 		if sources.Files || sources.Ignored {
 			if files != nil {
-				req.Files, _ = files.Snapshot()
+				req.Files, loading = files.Snapshot()
 			}
 		}
 		if sources.Buffers {
@@ -586,7 +589,7 @@ func (p *Palette) grepCmd(seq int, text string) tea.Cmd {
 			diagHits, err = searchDiagnostics(ctx, diagnostics, text, query, grepLimit-len(result.Hits))
 			result.Hits = append(result.Hits, diagHits...)
 		}
-		return GrepResultMsg{Token: token, Seq: seq, Text: text, Hits: result.Hits, Err: err, Notice: result.Notice, Truncated: result.Truncated, Owner: owner}
+		return GrepResultMsg{Token: token, Seq: seq, Text: text, Hits: result.Hits, Err: err, Notice: result.Notice, Truncated: result.Truncated, Loading: loading, Owner: owner}
 	}
 	// The command is always cancelable: a ContextGrepper uses the context to stop its
 	// own IO, and the in-memory diagnostics scan checks it between messages. Update
@@ -658,7 +661,7 @@ func (p *Palette) applyGrep(msg GrepResultMsg) tea.Cmd {
 	if msg.Token != p.token || msg.Owner != p.owner || msg.Seq != p.seq || !p.live {
 		return nil
 	}
-	p.grep.done, p.grep.text, p.grep.err = true, msg.Text, msg.Err
+	p.grep.done, p.grep.text, p.grep.err = !msg.Loading || msg.Err != nil, msg.Text, msg.Err
 	p.grep.cancel = nil
 	p.grep.notice, p.grep.truncated = msg.Notice, msg.Truncated
 	p.grep.count = len(msg.Hits)
@@ -671,6 +674,11 @@ func (p *Palette) applyGrep(msg GrepResultMsg) tea.Cmd {
 		p.nav.Select(0)
 	}
 	p.shown = msg.Text
+	if msg.Loading && msg.Err == nil {
+		// Only one delayed search follows each result; no parallel polling or busy loop.
+		tick := fileTickMsg{Token: p.token, Seq: p.seq, Owner: p.owner}
+		return tea.Tick(pollInterval, func(time.Time) tea.Msg { return tick })
+	}
 	return nil
 }
 

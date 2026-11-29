@@ -37,6 +37,10 @@ type ioRuntime struct {
 	wsBusy     bool
 	wsGen      uint64
 	wsArmStop  func()
+	// Only the runtime goroutine accesses these maps. Workers capture their job
+	// and per-path gate, so serialization never blocks the update loop.
+	wsWrites     map[*workspaceWrite]struct{}
+	wsWriteLocks map[string]chan struct{}
 	// wsSeq is the latest write sequence per file. A queued write is invalidated when a
 	// newer write (or the Stop flush) of the same file owns it; a stale Work skips its
 	// write instead of overwriting newer content. A workspace switch does not bump it: the
@@ -86,10 +90,8 @@ func (io *ioRuntime) stop() {
 			_ = pr.osp.Kill("KILL")
 		}
 	}
-	if io.wsPath != "" {
-		// Workspace-scoped state: one file, flushed before the OS is shut down.
-		io.wsFlush()
-	}
+	// Include pending files of namespaces left by a workspace switch.
+	io.wsFlush()
 	io.r.os.Shutdown()
 	if io.wsPath != "" {
 		return
@@ -423,6 +425,15 @@ func (e *stateEntry) flush() {
 
 // ---------- workspace-scoped state
 
+// workspaceWrite retains a pending snapshot until its completion is resolved.
+type workspaceWrite struct {
+	stateWrite
+	path string
+	data []byte
+	seq  uint64
+	gate chan struct{}
+}
+
 // queueWorkspaceWrite writes one snapshot of a workspace state namespace to path. Used when
 // a namespace is left: the content captured at the switch is written to ITS file, whereas
 // writes of the new namespace go to the new path.
@@ -436,22 +447,56 @@ func (io *ioRuntime) queueWorkspaceWrite(path string, data []byte) {
 		return
 	}
 	tok := r.newToken()
+	job := io.wsNewWrite(path, data)
 	r.expectRuntime(tok, func(c pluginapi.Completion) {
+		delete(io.wsWrites, job)
 		if c.Err != "" {
 			r.logf("", levelWarn, "saving workspace plugin state: "+c.Err)
 		}
 	})
 	osys := r.os
-	seq := io.wsNextSeq(path)
 	r.work = append(r.work, pluginapi.Work{Token: tok, Ctx: context.Background(), Run: func(ctx context.Context) pluginapi.Completion {
-		if io.wsStale(path, seq) {
-			return pluginapi.Completion{Token: tok} // a newer write of the file owns it
-		}
-		if err := writeStateFile(ctx, osys, path, data, nil, nil); err != nil {
+		if err := io.wsRunWrite(ctx, osys, job); err != nil {
 			return pluginapi.Completion{Token: tok, Err: errString(err)}
 		}
 		return pluginapi.Completion{Token: tok}
 	}})
+}
+
+func (io *ioRuntime) wsNewWrite(path string, data []byte) *workspaceWrite {
+	if io.wsWrites == nil {
+		io.wsWrites = make(map[*workspaceWrite]struct{})
+		io.wsWriteLocks = make(map[string]chan struct{})
+	}
+	gate := io.wsWriteLocks[path]
+	if gate == nil {
+		gate = make(chan struct{}, 1)
+		gate <- struct{}{}
+		io.wsWriteLocks[path] = gate
+	}
+	job := &workspaceWrite{stateWrite: stateWrite{done: make(chan struct{})},
+		path: path, data: data, seq: io.wsNextSeq(path), gate: gate}
+	io.wsWrites[job] = struct{}{}
+	return job
+}
+
+// wsRunWrite serializes the stale check and write for a path, including across
+// workspace switches. An old active writer cannot overwrite a newer snapshot.
+func (io *ioRuntime) wsRunWrite(ctx context.Context, osys hostos.OS, job *workspaceWrite) error {
+	defer close(job.done)
+	if !job.phase.CompareAndSwap(0, 1) {
+		return nil
+	}
+	select {
+	case <-job.gate:
+		defer func() { job.gate <- struct{}{} }()
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	if io.wsStale(job.path, job.seq) {
+		return nil
+	}
+	return writeStateFile(ctx, osys, job.path, job.data, nil, nil)
 }
 
 // wsSwitch leaves the current workspace state namespace and enters the next one. The old
@@ -570,9 +615,10 @@ func (io *ioRuntime) wsWrite() {
 	io.wsDirty = false
 	io.wsBusy = true
 	gen, path, osys := io.wsGen, io.wsPath, r.os
-	seq := io.wsNextSeq(path)
+	job := io.wsNewWrite(path, data)
 	tok := r.newToken()
 	r.expectRuntime(tok, func(c pluginapi.Completion) {
+		delete(io.wsWrites, job)
 		if c.Err != "" {
 			r.logf("", levelWarn, "saving workspace plugin state: "+c.Err)
 		}
@@ -585,10 +631,7 @@ func (io *ioRuntime) wsWrite() {
 		}
 	})
 	r.work = append(r.work, pluginapi.Work{Token: tok, Ctx: context.Background(), Run: func(ctx context.Context) pluginapi.Completion {
-		if io.wsStale(path, seq) {
-			return pluginapi.Completion{Token: tok} // a newer write (flush) owns the file
-		}
-		if err := writeStateFile(ctx, osys, path, data, nil, nil); err != nil {
+		if err := io.wsRunWrite(ctx, osys, job); err != nil {
 			return pluginapi.Completion{Token: tok, Err: errString(err)}
 		}
 		return pluginapi.Completion{Token: tok}
@@ -612,26 +655,67 @@ func (io *ioRuntime) wsSnapshot() []byte {
 	return data
 }
 
-// wsFlush writes the workspace file synchronously on Stop. It invalidates a queued write so
-// an older snapshot cannot land after it.
+// wsFlush saves the latest pending snapshot of every workspace on Stop. Queued
+// writes are abandoned, and active writers finish before the final snapshots land.
 func (io *ioRuntime) wsFlush() {
 	if io.wsArmStop != nil {
 		io.wsArmStop()
 		io.wsArmStop = nil
 	}
-	if io.wsPath == "" || io.wsReadOnly || !io.wsDirty {
-		return
+	latest := make(map[string]*workspaceWrite)
+	for job := range io.wsWrites {
+		if io.wsStale(job.path, job.seq) {
+			continue
+		}
+		if old := latest[job.path]; old == nil || old.seq < job.seq {
+			latest[job.path] = job
+		}
 	}
-	io.wsNextSeq(io.wsPath)
-	io.wsGen++
-	io.wsArmed, io.wsBusy, io.wsDirty = false, false, false
-	data := io.wsSnapshot()
-	if len(data) == 0 || len(data) > maxStateFile {
+	if io.wsPath != "" {
+		if io.wsReadOnly {
+			delete(latest, io.wsPath)
+		} else if io.wsDirty {
+			latest[io.wsPath] = &workspaceWrite{path: io.wsPath, data: io.wsSnapshot()}
+		}
+	}
+	if len(latest) == 0 {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), stateFlushWait)
 	defer cancel()
-	if err := writeStateFile(ctx, io.r.os, io.wsPath, data, nil, nil); err != nil {
-		io.r.logf("", levelWarn, "saving workspace plugin state: "+errString(err))
+	// Abandon every queued job before waiting: none can start after the flush.
+	for path := range latest {
+		io.wsNextSeq(path)
+	}
+	for job := range io.wsWrites {
+		job.phase.CompareAndSwap(0, 2)
+	}
+	for job := range io.wsWrites {
+		if job.phase.Load() == 2 {
+			continue
+		}
+		select {
+		case <-job.done:
+		case <-ctx.Done():
+			// Never race an active old writer with a final snapshot.
+			io.r.logf("", levelWarn, "saving workspace plugin state: "+errString(ctx.Err()))
+			return
+		}
+	}
+	io.wsGen++
+	io.wsArmed, io.wsBusy, io.wsDirty = false, false, false
+	paths := make([]string, 0, len(latest))
+	for path := range latest {
+		paths = append(paths, path)
+	}
+	sort.Strings(paths)
+	for _, path := range paths {
+		data := latest[path].data
+		if len(data) == 0 || len(data) > maxStateFile {
+			continue
+		}
+		if err := writeStateFile(ctx, io.r.os, path, data, nil, nil); err != nil {
+			io.r.logf("", levelWarn, "saving workspace plugin state: "+errString(err))
+		}
 	}
 }

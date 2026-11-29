@@ -32,6 +32,7 @@ type saveDoneMsg struct {
 	then    flow
 	reload  bool
 	ask     bool
+	target  documentTarget
 	// id numbers the write among those in flight, so that a quit can stop it and wait
 	// for it. Zero is a write that nothing tracks.
 	id int
@@ -141,11 +142,12 @@ func (m *Model) plannedFor(all bool, as asyncSaver, p editor.SavePlan, err error
 	// The write of a large document takes long: it can be stopped by a quit, and the
 	// notice row says it is running.
 	id, ctx := m.beginSave(all)
+	target := targetDocument(m.ed.Active())
 	done := m.large.saves[id].done
 	m.savingStatus()
 	return func() tea.Msg {
 		defer close(done)
-		return saveDoneMsg{plan: p, results: writeSave(ctx, as, p), then: f, reload: reload, ask: ask, id: id}
+		return saveDoneMsg{plan: p, results: writeSave(ctx, as, p), then: f, reload: reload, ask: ask, id: id, target: target}
 	}
 }
 
@@ -175,7 +177,7 @@ func (m *Model) saveDone(msg saveDoneMsg) tea.Cmd {
 		m.notice = "Save cancelled"
 		return nil
 	}
-	if msg.ask && errors.Is(err, document.ErrChangedOnDisk) && m.askOverwriteSave(err, msg.then) {
+	if msg.ask && errors.Is(err, document.ErrChangedOnDisk) && m.askOverwriteSave(err, msg.then, msg.target) {
 		return nil
 	}
 	return m.finished(err, msg.then, msg.reload)
