@@ -51,7 +51,8 @@ type Scan struct {
 	window  int // bytes per window
 	limit   int // MaxMatches; tests lower it
 	partial bool
-	huge    hugeSpan // the windows of a huge line; tests make them small
+	huge    hugeSpan    // the windows of a huge line; tests make them small
+	masks   anchorMasks // re for the windows of a huge line
 
 	line    int // next line to read
 	col     int // the next column of the huge line sc.line to search
@@ -92,7 +93,7 @@ func newScan(s *buffer.Snapshot, q Query, startLine, window, limit int) (*Scan, 
 	}
 	total := s.Lines()
 	sc := &Scan{
-		snap: s, re: re, q: q, version: s.Version(),
+		snap: s, re: re, masks: anchorMasks{re: re}, q: q, version: s.Version(),
 		start:   min(max(startLine, 0), max(total-1, 0)),
 		total:   total,
 		window:  max(window, 1),
@@ -196,7 +197,7 @@ func (sc *Scan) hugeWindow(runes int) {
 		return
 	}
 	sc.stats.BytesScanned += int64(len(text))
-	for _, m := range hugeMatches(sc.line, first, end, runes, text, sc.re, sc.q, lo, hi) {
+	for _, m := range hugeMatches(sc.line, first, end, runes, text, &sc.masks, sc.q, lo, hi) {
 		if len(sc.matches) >= sc.limit {
 			sc.capped = true
 			break

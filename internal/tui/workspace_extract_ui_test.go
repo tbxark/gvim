@@ -219,7 +219,7 @@ func TestWorkspaceExtractMixedTargetChooser(t *testing.T) {
 	if port.mixTarget != "id2" || port.mixReplace {
 		t.Fatalf("target call = %q replace=%v", port.mixTarget, port.mixReplace)
 	}
-	if len(port.mixSelection.Terminals) != 1 || port.mixSelection.Terminals[0].Name != "shell" {
+	if len(port.mixSelection.Terminals) != 1 || port.mixSelection.Terminals[0].ID != m.TerminalTabRefs()[0].ID {
 		t.Fatalf("mixed terminals = %+v", port.mixSelection.Terminals)
 	}
 }

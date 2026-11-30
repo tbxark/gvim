@@ -708,22 +708,43 @@ func TestProjectReplaceMultiLineRangeIsExact(t *testing.T) {
 	}
 }
 
-func TestReadSearchableFileSizeBoundaries(t *testing.T) {
+// TestSearchSizeLimitIsOneRule checks Project Search and Live Grep agree at the file size
+// limit: a file of at most pluginhost.GrepMaxFileBytes is searched, a larger one is skipped.
+func TestSearchSizeLimitIsOneRule(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
+	limit := pluginhost.GrepMaxFileBytes
 	writeTree(t, dir, map[string]string{
 		"empty.txt": "",
-		"just.txt":  strings.Repeat("a", pluginhost.GrepMaxFileBytes-1),
-		"limit.txt": strings.Repeat("a", pluginhost.GrepMaxFileBytes),
+		"just.txt":  "needle\n" + strings.Repeat("a", limit-1-len("needle\n")),
+		"limit.txt": "needle\n" + strings.Repeat("a", limit-len("needle\n")),
+		"over.txt":  "needle\n" + strings.Repeat("a", limit+1-len("needle\n")),
 	})
-	if text, reason := readSearchableFile(filepath.Join(dir, "empty.txt"), 0); reason != "" || text != "" {
-		t.Fatalf("empty.txt = %q, %q; want empty text and empty reason", text, reason)
+	files := []string{"empty.txt", "just.txt", "limit.txt", "over.txt"}
+	want := []string{"just.txt", "limit.txt"}
+
+	res, err := newProjectSearch(editor.Options{}).ProjectSearch(projectSearchRequest(dir, files, "needle"))
+	if err != nil {
+		t.Fatalf("ProjectSearch: %v", err)
 	}
-	if text, reason := readSearchableFile(filepath.Join(dir, "just.txt"), 0); reason != "" || len(text) != pluginhost.GrepMaxFileBytes-1 {
-		t.Fatalf("just.txt len=%d reason=%q, want len %d", len(text), reason, pluginhost.GrepMaxFileBytes-1)
+	var searched []string
+	for _, f := range res.Files {
+		searched = append(searched, f.Name)
 	}
-	if _, reason := readSearchableFile(filepath.Join(dir, "limit.txt"), 0); reason != "large file" {
-		t.Fatalf("limit.txt reason = %q, want large file", reason)
+	if !slices.Equal(searched, want) || res.SkippedCount != 1 {
+		t.Errorf("project search files = %v (skipped %d %v), want %v and over.txt skipped", searched, res.SkippedCount, res.Skipped, want)
+	}
+
+	hits, err := grepFor(editor.Options{}).Search(fileReq(dir, files, "needle"))
+	if err != nil {
+		t.Fatalf("live grep: %v", err)
+	}
+	var grepped []string
+	for _, h := range hits {
+		grepped = append(grepped, h.Rel)
+	}
+	if !slices.Equal(grepped, want) {
+		t.Errorf("live grep files = %v, want %v", grepped, want)
 	}
 }
 

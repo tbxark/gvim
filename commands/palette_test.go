@@ -207,20 +207,20 @@ func TestParseQueryModes(t *testing.T) {
 
 func TestSearchOnlyHandlesCommandMode(t *testing.T) {
 	entries := commands.Commands(nil)
-	if got := commands.Search(entries, ":12"); got != nil {
+	if got := commands.Search(entries, ":12", commands.DefaultState(), nil); got != nil {
 		t.Fatalf("line mode returned %d entries, want nil", len(got))
 	}
-	if got := commands.Search(entries, "main.go"); got != nil {
+	if got := commands.Search(entries, "main.go", commands.DefaultState(), nil); got != nil {
 		t.Fatalf("file mode returned %d entries, want nil", len(got))
 	}
-	if got := commands.Search(entries, ">"); len(got) != len(entries) {
+	if got := commands.Search(entries, ">", commands.DefaultState(), nil); len(got) != len(entries) {
 		t.Fatalf("empty command text should list every command, got %d want %d", len(got), len(entries))
 	}
 }
 
 func TestFilterIsCaseInsensitiveSubsequence(t *testing.T) {
 	entries := commands.Commands(nil)
-	got := commands.Filter(entries, "ACAB")
+	got := commands.Filter(entries, "ACAB", nil)
 	if len(got) == 0 || got[0].Name != "Add Cursor Above" {
 		t.Fatalf("Filter(ACAB) top = %v", names(got))
 	}
@@ -229,7 +229,7 @@ func TestFilterIsCaseInsensitiveSubsequence(t *testing.T) {
 			t.Fatalf("%q matches a-c-a-b neither by name nor description", e.Name)
 		}
 	}
-	if got := commands.Filter(entries, "zzqxq"); len(got) != 0 {
+	if got := commands.Filter(entries, "zzqxq", nil); len(got) != 0 {
 		t.Fatalf("no-match query returned %v", names(got))
 	}
 }
@@ -239,7 +239,7 @@ func TestFilterRanksWordStartsFirst(t *testing.T) {
 		{Name: "xaxb"}, // matches mid-word
 		{Name: "a bc"}, // matches at word starts
 	}
-	got := commands.Filter(entries, "ab")
+	got := commands.Filter(entries, "ab", nil)
 	if len(got) != 2 || got[0].Name != "a bc" {
 		t.Fatalf("ranking = %v; want \"a bc\" first", names(got))
 	}
@@ -247,7 +247,7 @@ func TestFilterRanksWordStartsFirst(t *testing.T) {
 
 func TestFilterBreaksTiesByName(t *testing.T) {
 	entries := []commands.Entry{{Name: "b x"}, {Name: "a x"}}
-	got := commands.Filter(entries, "x")
+	got := commands.Filter(entries, "x", nil)
 	if got[0].Name != "a x" {
 		t.Fatalf("equal scores sort by name, got %v", names(got))
 	}
@@ -255,15 +255,15 @@ func TestFilterBreaksTiesByName(t *testing.T) {
 
 func TestFilterPutsDisabledLast(t *testing.T) {
 	entries := []commands.Entry{{Name: "Save All", Disabled: true}, {Name: "Save As"}}
-	got := commands.Filter(entries, "save")
+	got := commands.Filter(entries, "save", nil)
 	if got[0].Name != "Save As" {
 		t.Fatalf("disabled entries must sort last, got %v", names(got))
 	}
 }
 
-func TestFilterHistoryOrdersRecentThenAlphabetical(t *testing.T) {
+func TestFilterOrdersRecentThenAlphabetical(t *testing.T) {
 	entries := []commands.Entry{{Name: "Alpha", Action: "alpha"}, {Name: "Beta", Action: "beta"}, {Name: "Gamma", Action: "gamma"}}
-	got := commands.FilterHistory(entries, "", []string{"gamma", "alpha"})
+	got := commands.Filter(entries, "", []string{"gamma", "alpha"})
 	if names(got)[0] != "Gamma" || names(got)[1] != "Alpha" || names(got)[2] != "Beta" {
 		t.Fatalf("history order = %v, want Gamma, Alpha, Beta", names(got))
 	}
@@ -271,18 +271,18 @@ func TestFilterHistoryOrdersRecentThenAlphabetical(t *testing.T) {
 
 func TestFilterHistoryBreaksEqualMatches(t *testing.T) {
 	entries := []commands.Entry{{Name: "a x", Action: "x"}, {Name: "a y", Action: "y"}}
-	got := commands.FilterHistory(entries, "a", []string{"y"})
+	got := commands.Filter(entries, "a", []string{"y"})
 	if got[0].Name != "a y" {
 		t.Fatalf("history tie = %v, want a y first", names(got))
 	}
 }
 
-func TestSearchInHistoryOnlyHandlesCommandMode(t *testing.T) {
+func TestSearchWithHistoryOnlyHandlesCommandMode(t *testing.T) {
 	entries := []commands.Entry{{Name: "Alpha", Action: "alpha"}}
-	if got := commands.SearchInHistory(entries, ":12", commands.DefaultState(), []string{"alpha"}); got != nil {
+	if got := commands.Search(entries, ":12", commands.DefaultState(), []string{"alpha"}); got != nil {
 		t.Fatalf("line mode returned %v", names(got))
 	}
-	if got := commands.SearchInHistory(entries, ">", commands.DefaultState(), []string{"alpha"}); len(got) != 1 || got[0].Action != "alpha" {
+	if got := commands.Search(entries, ">", commands.DefaultState(), []string{"alpha"}); len(got) != 1 || got[0].Action != "alpha" {
 		t.Fatalf("command mode = %v", names(got))
 	}
 }
@@ -307,7 +307,7 @@ func names(entries []commands.Entry) []string {
 
 func ExampleSearch() {
 	entries := commands.Commands(nil)
-	for _, e := range commands.Search(entries, ">add cursor below") {
+	for _, e := range commands.Search(entries, ">add cursor below", commands.DefaultState(), nil) {
 		fmt.Printf("%s %s\n", e.Name, e.Keybinding)
 	}
 	// Output:

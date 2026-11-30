@@ -46,6 +46,33 @@ func TestPlugDecorVirtualRowsAndSoftBreaks(t *testing.T) {
 	}
 }
 
+// TestPlugDecorRowHooksOnlyWithInsertedRows checks the row hooks, which make the pane count
+// the rows of the whole document for its scrollbar, are wired only while the buffer has a
+// virtual line or a soft break: other decorations leave them off.
+func TestPlugDecorRowHooksOnlyWithInsertedRows(t *testing.T) {
+	m, f, _ := decorModel(t, []string{"abcdef", "ghi"})
+	h := m.plug.host
+	if err := h.DecorSet("p", "ns", 1, []pluginapi.Decoration{{Kind: pluginapi.DecorLine, Line: 0}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	p := m.paneFor(split.Pane{Focused: true}, f.Active())
+	if p.RowStyle == nil || p.ExtraRows != nil || p.SoftBreaks != nil {
+		t.Fatalf("line decoration only: rowStyle %v extras %v soft %v, want the row style hook alone",
+			p.RowStyle != nil, p.ExtraRows != nil, p.SoftBreaks != nil)
+	}
+	id, err := h.DecorAdd("p", "ns", 1, pluginapi.Decoration{Kind: pluginapi.DecorVirtualLineBelow, Line: 1, Text: "v"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p := m.paneFor(split.Pane{Focused: true}, f.Active()); p.ExtraRows == nil || p.SoftBreaks == nil {
+		t.Fatal("a virtual line did not wire the row hooks")
+	}
+	h.DecorRemove("p", "ns", 1, id)
+	if p := m.paneFor(split.Pane{Focused: true}, f.Active()); p.ExtraRows != nil || p.SoftBreaks != nil {
+		t.Fatal("the row hooks stay after the virtual line is removed")
+	}
+}
+
 // TestPlugDecorPluginFolds checks the pane merges plugin folds: a collapsed range hides its
 // body, shows the placeholder and paints the fold marker, and the root toggles it.
 func TestPlugDecorPluginFolds(t *testing.T) {

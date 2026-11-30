@@ -382,7 +382,7 @@ func (p Panel) drawBody(dst *grid.Grid, g Geometry) {
 	sel, hasSel := p.tree.Selected()
 	thumbStart, thumbLen := 0, 0
 	if over {
-		thumbStart, thumbLen = space.Thumb(len(rows), n, off)
+		thumbStart, thumbLen = space.ThumbMax(len(rows), n, off, tree.MaxScroll(rows, n))
 	}
 	track := grid.Style{BG: style.Cell(p.styles.Scrollbar).FG, BGKey: style.KeyIDFor("ui", "scrollbar_track_fg")}
 	thumb := grid.Style{BG: style.Cell(p.styles.ScrollbarThumb).FG, BGKey: style.KeyIDFor("ui", "scrollbar_thumb_fg")}
@@ -936,16 +936,15 @@ func (p Panel) wheel(m tea.Mouse, g Geometry) {
 	p.tree.ScrollBy(target - p.tree.ScrollOffset())
 }
 
-// scrollTo centers the scrollbar thumb on body row row. Nothing moves when the
-// rows fit the body.
+// scrollTo centers the scrollbar thumb on body row row: the inverse of the thumb
+// drawBody paints. Nothing moves when the rows fit the body.
 func (p Panel) scrollTo(row int, g Geometry) {
 	rows := p.tree.Rows()
 	body := g.bodyRows()
 	if !overflows(g, rows) {
 		return
 	}
-	row = min(max(row, 0), body-1)
-	top := min(max(row*len(rows)/body-body/2, 0), tree.MaxScroll(rows, body))
+	top := space.TopAt(row, len(rows), body, tree.MaxScroll(rows, body))
 	p.tree.ScrollBy(top - p.tree.ScrollOffset())
 }
 

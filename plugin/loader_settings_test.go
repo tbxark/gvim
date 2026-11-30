@@ -16,7 +16,7 @@ T.command("show", function() T.spy(s.depth, s.label) end)
 `
 
 // A plugin's config settings reach gvim.settings through the loader, from discovery, from a
-// reload, and after UpdateSettings (a config reload); the project layer only counts for
+// reload, and after a workspace config change; the project layer only counts for
 // keys declared project = true.
 func TestLoaderPassesConfigSettingsToPlugins(t *testing.T) {
 	e := newEnv(t)
@@ -43,9 +43,13 @@ func TestLoaderPassesConfigSettingsToPlugins(t *testing.T) {
 		t.Errorf("q without settings = %q, want %q", got, "3 x")
 	}
 
-	e.h.RT.UpdateSettings("p", map[string]any{"depth": 5.0}, nil)
+	apply := func(settings map[string]plugin.PluginSettings) {
+		e.h.RunWork(e.h.RT.ApplyWorkspacePluginConfig(nil, settings))
+		e.h.Settle()
+	}
+	apply(map[string]plugin.PluginSettings{"p": {User: map[string]any{"depth": 5.0}}})
 	if got := show("p"); got != "5 x" {
-		t.Errorf("p after UpdateSettings = %q, want %q", got, "5 x")
+		t.Errorf("p after the config change = %q, want %q", got, "5 x")
 	}
 
 	// A reload reads the settings the config reload left.
@@ -53,9 +57,8 @@ func TestLoaderPassesConfigSettingsToPlugins(t *testing.T) {
 	if got := show("p"); got != "5 x" {
 		t.Errorf("p after reload = %q, want %q", got, "5 x")
 	}
-	e.h.RT.UpdateSettings("q", map[string]any{"label": "later"}, nil)
-	e.control("reload", "q")
+	apply(map[string]plugin.PluginSettings{"p": {User: map[string]any{"depth": 5.0}}, "q": {User: map[string]any{"label": "later"}}})
 	if got := show("q"); got != "3 later" {
-		t.Errorf("q after UpdateSettings and reload = %q, want %q", got, "3 later")
+		t.Errorf("q after the config change = %q, want %q", got, "3 later")
 	}
 }

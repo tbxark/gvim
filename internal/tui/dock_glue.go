@@ -115,8 +115,7 @@ func (m *Model) dockAction(action string) (tea.Cmd, bool) {
 	case "terminal_tab_new":
 		return m.dock.NewTab(), true
 	case "terminal_tab_close":
-		m.dock.CloseTab()
-		return nil, true
+		return m.dock.CloseTab(), true
 	case "terminal_tab_next":
 		m.dock.Next()
 		return nil, true
@@ -171,8 +170,11 @@ func (m *Model) focusDock() {
 func (m *Model) dockRunning() bool { return m.dock.Running() }
 
 // dockKeyboard reports whether key presses go to the dock: it has the focus, a shell
-// runs in it, and it is laid out.
-func (m *Model) dockKeyboard() bool { return m.dock.Keyboard(m.layout()) }
+// runs in it, and it is laid out. It runs several times per key, so a dock that is
+// closed or unfocused answers without building the layout.
+func (m *Model) dockKeyboard() bool {
+	return m.dock.Open() && m.dock.Focus() && m.dock.Keyboard(m.layout())
+}
 
 // dockKey handles a key press while the dock has the focus. The bindings of the
 // terminal context run first, except while keyboard capture is on: then only the key

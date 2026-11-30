@@ -222,3 +222,31 @@ func TestFileOperationRevealWaitsForTheLatestListing(t *testing.T) {
 		t.Fatalf("selected = %+v after the latest listing, want b.txt", row)
 	}
 }
+
+// TestExplorerFilterSettingsReloadOffTheUpdateLoop is the regression test for the explorer
+// filter settings re-scanning the tree inside Update: the setting is stored, and the tree
+// is read in a command, as a watch change is.
+func TestExplorerFilterSettingsReloadOffTheUpdateLoop(t *testing.T) {
+	t.Parallel()
+	for _, key := range []string{"file_scan_exclusions", "file_explorer.respect_gitignore", "file_explorer.custom_ignore_patterns"} {
+		t.Run(key, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			must(t, os.WriteFile(filepath.Join(dir, "a.txt"), nil, 0o644))
+			m, tree := newRealTreeModel(t, dir)
+			must(t, os.WriteFile(filepath.Join(dir, "b.txt"), nil, 0o644))
+			var change SettingsChange
+			change.View.Explorer.ScanExclusions = []string{"*.log"}
+			change.View.Explorer.CustomIgnorePatterns = []string{"*.tmp"}
+
+			cmd := m.applyLiveSetting(key, change)
+			if got := treeRowNames(tree); slices.Contains(got, "b.txt") {
+				t.Fatalf("rows after the setting = %q, want the tree untouched until the listing", got)
+			}
+			m.Update(listingFrom(t, cmd))
+			if got := treeRowNames(tree); !slices.Contains(got, "b.txt") {
+				t.Fatalf("rows after the listing = %q, want b.txt", got)
+			}
+		})
+	}
+}

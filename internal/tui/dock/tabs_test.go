@@ -100,7 +100,9 @@ func TestTabsCreateSwitchAndClose(t *testing.T) {
 		t.Fatalf("cleared name = %q, want the default", got)
 	}
 	tabs.SetActive(1)
-	tabs.CloseTab()
+	if cmd := tabs.CloseTab(); cmd != nil {
+		cmd()
+	}
 	if tabs.Count() != 1 {
 		t.Fatalf("tabs after close = %d, want 1", tabs.Count())
 	}

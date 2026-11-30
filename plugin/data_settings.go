@@ -258,22 +258,6 @@ func (p *plugin) computeSettings(st *settingsState) {
 	}
 }
 
-// UpdateSettings replaces the config settings of a plugin (a config reload). The loader
-// keeps them for the plugin's next reload or enable, and a loaded plugin recomputes the
-// values of gvim.settings; the live table follows.
-func (r *Runtime) UpdateSettings(name string, user, project map[string]any) {
-	defer r.enter("UpdateSettings")()
-	r.ld.updateSettings(name, PluginSettings{User: user, Project: project})
-	p := r.plugins[name]
-	if p == nil || p.dead {
-		return
-	}
-	p.data.user, p.data.project = user, project
-	if st := p.data.settings; st != nil {
-		p.computeSettings(st)
-	}
-}
-
 func installSettings(e *apiEnv) {
 	p := e.p
 	t := e.area("settings")

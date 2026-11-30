@@ -401,8 +401,9 @@ background tabs' exited markers current.
   shell the command is the foreground process name Fresh polls (its
   `FG_POLL_INTERVAL` of about one second): gvim does the same bounded, non-blocking
   poll in a `tea.Cmd` — one `tcgetpgrp` ioctl on the PTY master plus a
-  bounded `/proc/<pgid>/comm` read on Linux, or a 500 ms-bounded
-  `ps -o comm= -p <pgid>` on other Unix platforms (no shell involved; the ps
+  bounded `/proc/<pgid>/comm` read on Linux or a `kern.proc.pid` sysctl on macOS
+  (no process spawned), or a 500 ms-bounded `ps -o comm= -p <pgid>` on other Unix
+  platforms (no shell involved; the ps
   binary is only a fixed absolute system path from `/bin/ps`, `/usr/bin/ps`,
   `/sbin/ps`, `/usr/sbin/ps`, so `PATH` and a project environment can never
   redirect it) — and caches the sanitized name per tab (Cc/Cf characters dropped,

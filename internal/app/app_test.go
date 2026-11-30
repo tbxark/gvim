@@ -3,6 +3,7 @@ package app
 import (
 	"github.com/tbxark/gvim/authority"
 	"github.com/tbxark/gvim/internal/uitest"
+	"github.com/tbxark/gvim/workspace"
 	"os"
 	"path/filepath"
 	"strings"
@@ -198,6 +199,29 @@ func TestResolveRootDirectoryIsResolved(t *testing.T) {
 	}
 	if got != want {
 		t.Fatalf("resolveRoot(%q) = %q, want %q", dir, got, want)
+	}
+}
+
+// TestRootChecksDoNotRecordRecent checks the pre-launch checks resolve the root without
+// writing the recent-workspace list: only the build (openRoot) records the launch.
+func TestRootChecksDoNotRecordRecent(t *testing.T) {
+	isolateConfig(t)
+	dir := t.TempDir()
+	if _, err := resolveRoot(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := refuseIfDaemonRunning(Options{Root: dir}); err != nil {
+		t.Fatal(err)
+	}
+	if recent, err := workspace.Recent(); err != nil || len(recent) != 0 {
+		t.Fatalf("recent after the checks = %v, %v; want none", recent, err)
+	}
+	got, err := openRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if recent, err := workspace.Recent(); err != nil || len(recent) != 1 || recent[0].Path() != got {
+		t.Fatalf("recent after openRoot = %v, %v; want [%s]", recent, err, got)
 	}
 }
 

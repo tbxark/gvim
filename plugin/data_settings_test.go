@@ -143,12 +143,6 @@ func TestSettingsLiveTableAndGet(t *testing.T) {
 	if got := show(t, h); got != "4 x a true 0.5 p,q safe" {
 		t.Fatalf("settings = %q", got)
 	}
-	// a config reload recomputes the values; the live table follows
-	h.RT.UpdateSettings("t", map[string]any{"depth": 8.0, "label": "z"}, map[string]any{"label": "proj"})
-	if got := show(t, h); got != "8 proj a true 0.5 p,q safe" {
-		t.Fatalf("after UpdateSettings: %q", got)
-	}
-	h.RT.UpdateSettings("nobody", nil, nil) // unknown plugins are ignored
 
 	h2 := cmd(t, "", `
 local s = gvim.settings.define{a = {type = "integer", default = 1}, l = {type = "string_list", default = {"x"}}}

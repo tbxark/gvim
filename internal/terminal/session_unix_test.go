@@ -316,6 +316,20 @@ func TestResizeChangesScreenAndChildSize(t *testing.T) {
 	waitFor(t, s, "child window size", hasText("30 100"))
 }
 
+// TestCursorAndSizeMatchTheScreen: the cheap accessors report what a full Screen
+// copy does.
+func TestCursorAndSizeMatchTheScreen(t *testing.T) {
+	s := startSh(t, `printf abc; exec cat`)
+	waitFor(t, s, "the output", hasText("abc"))
+	sc := s.Screen()
+	if got := s.Cursor(); got != sc.Cursor || got.Row != 0 || got.Col != 3 {
+		t.Fatalf("Cursor() = %+v, want %+v at row 0 col 3", got, sc.Cursor)
+	}
+	if cols, rows := s.Size(); cols != sc.Cols || rows != sc.Rows {
+		t.Fatalf("Size() = %dx%d, want %dx%d", cols, rows, sc.Cols, sc.Rows)
+	}
+}
+
 func TestResizeRejectsInvalidSize(t *testing.T) {
 	tests := []struct {
 		name       string

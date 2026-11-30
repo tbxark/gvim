@@ -172,3 +172,30 @@ end)`)
 		t.Fatalf("status %q after a minute of a busy timer, want suspended; log %v", got, h.LogText("t"))
 	}
 }
+
+// A command that keeps the core busy between its sleeps is paced like a timer: its resumed
+// slices count as busy time, so it is throttled and, busy through the floor, struck.
+func TestBusyCommandLoopIsStruck(t *testing.T) {
+	if testing.Short() {
+		t.Skip("wall-clock budget: the non-race budget job runs it")
+	}
+	h := start(t, `
+local gvim = require "gvim"
+T.command("burn", function()
+  while true do
+    local t = os.clock()
+    while os.clock() - t < 0.03 do end
+    gvim.timer.sleep(10)
+  end
+end)`)
+	if err := h.Run("t.burn", nil); err != nil {
+		t.Fatal(err)
+	}
+	for range 60 {
+		run(h, time.Second)
+		if status(h, "t") == "suspended" {
+			return
+		}
+	}
+	t.Fatalf("status %q after a minute of a busy command loop, want suspended; log %v", status(h, "t"), h.LogText("t"))
+}

@@ -1,6 +1,7 @@
 package document
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"os"
@@ -59,7 +60,13 @@ func (d *Document) FollowDisk(path string) {
 		return
 	}
 	data, err := os.ReadFile(path)
-	if err != nil || string(data) != d.fileText(d.Saved) {
+	if err != nil {
+		return
+	}
+	// The file holds the saved text as Save writes it: with the line ending, the
+	// encoding and the byte-order mark of the document.
+	want, err := encodeText(d.CodecName(), d.fileText(d.Saved))
+	if err != nil || !bytes.Equal(data, want) {
 		return
 	}
 	d.Disk = now

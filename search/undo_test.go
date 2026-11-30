@@ -15,8 +15,8 @@ func undoOnce(b *buffer.Buffer) bool {
 func TestReplaceIsOneUndoStep(t *testing.T) {
 	t.Parallel()
 	b := buffer.New("foo bar foo")
-	if _, err := Replace(b, Query{Text: "foo", CaseSensitive: true}, "longer", m(0, 0, 0, 3)); err != nil {
-		t.Fatalf("Replace() error = %v", err)
+	if _, err := ReplaceAt(b, Query{Text: "foo", CaseSensitive: true}, "longer", m(0, 0, 0, 3)); err != nil {
+		t.Fatalf("ReplaceAt() error = %v", err)
 	}
 	if !undoOnce(b) {
 		t.Fatalf("Undo() after Replace reported nothing to undo")
@@ -32,8 +32,8 @@ func TestReplaceIsOneUndoStep(t *testing.T) {
 func TestReplaceRedo(t *testing.T) {
 	t.Parallel()
 	b := buffer.New("a-b")
-	if _, err := Replace(b, Query{Text: "-", CaseSensitive: true}, "=>", m(0, 1, 0, 2)); err != nil {
-		t.Fatalf("Replace() error = %v", err)
+	if _, err := ReplaceAt(b, Query{Text: "-", CaseSensitive: true}, "=>", m(0, 1, 0, 2)); err != nil {
+		t.Fatalf("ReplaceAt() error = %v", err)
 	}
 	undoOnce(b)
 	if _, ok := b.Redo(); !ok {
@@ -127,11 +127,11 @@ func TestReplaceInsideCallerGroupJoinsIt(t *testing.T) {
 	t.Parallel()
 	b := buffer.New("one two")
 	b.Group(func() {
-		if _, err := Replace(b, Query{Text: "one", CaseSensitive: true}, "1", m(0, 0, 0, 3)); err != nil {
-			t.Errorf("Replace() error = %v", err)
+		if _, err := ReplaceAt(b, Query{Text: "one", CaseSensitive: true}, "1", m(0, 0, 0, 3)); err != nil {
+			t.Errorf("ReplaceAt() error = %v", err)
 		}
-		if _, err := Replace(b, Query{Text: "two", CaseSensitive: true}, "2", m(0, 2, 0, 5)); err != nil {
-			t.Errorf("Replace() error = %v", err)
+		if _, err := ReplaceAt(b, Query{Text: "two", CaseSensitive: true}, "2", m(0, 2, 0, 5)); err != nil {
+			t.Errorf("ReplaceAt() error = %v", err)
 		}
 	})
 	if b.Text() != "1 2" {

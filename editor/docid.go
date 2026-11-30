@@ -36,20 +36,8 @@ func (e *Editor) setDoc(i int, d *document.Document) {
 	e.touchRecent(d)
 }
 
-// adoptAll adopts every document, for the callers that look documents up.
-// Documents enter through addDoc and setDoc, so this only finds the ones a test
-// put in the tab list directly.
-func (e *Editor) adoptAll() {
-	for _, d := range e.docs {
-		if d.Seam().ID == 0 || (e.seam.tracked > 0 && d.Seam().Obs == nil) {
-			e.adopt(d)
-		}
-	}
-}
-
 // DocByID returns the document with the given id and the index of its tab.
 func (e *Editor) DocByID(id document.DocID) (*document.Document, int, bool) {
-	e.adoptAll()
 	for i, d := range e.docs {
 		if d.Seam().ID == id && id != 0 {
 			return d, i, true
@@ -60,7 +48,6 @@ func (e *Editor) DocByID(id document.DocID) (*document.Document, int, bool) {
 
 // ActiveID returns the id of the active document, or 0 when no tab is open.
 func (e *Editor) ActiveID() document.DocID {
-	e.adoptAll()
 	if d := e.Active(); d != nil {
 		return d.Seam().ID
 	}
@@ -69,7 +56,6 @@ func (e *Editor) ActiveID() document.DocID {
 
 // DocIDs returns the ids of the open documents in tab order.
 func (e *Editor) DocIDs() []document.DocID {
-	e.adoptAll()
 	ids := make([]document.DocID, len(e.docs))
 	for i, d := range e.docs {
 		ids[i] = d.Seam().ID

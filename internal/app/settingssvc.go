@@ -571,12 +571,14 @@ func (s *settingsService) setConfigReload(fn func(config.Config)) {
 	s.mu.Unlock()
 }
 
-// applyEnvDetectorChange re-plans the remote env watcher/provider when a config Reload
-// changed env.detectors. The provider is updated (invalidating detection/capture) and the
-// watcher re-arms its bounded watch plan off the update loop; no local filesystem is read
+// applyEnvDetectorChange re-plans the env watcher/provider when a config Reload changed
+// env.detectors. The provider is updated (invalidating detection/capture) and the watcher
+// re-arms its bounded watch plan. Replan runs before the reload returns, so two quick
+// reloads apply in order: it stores the plan and signals the watcher (the local provider
+// stats the detector markers at the root; the remote one re-detects in the background),
 // and the session context still bounds all watches. Without a watcher (local launch or a
-// remote provider whose watcher was not started) only a provider implementing SetDetectors
-// is updated.
+// remote provider whose watcher was not started) only a provider implementing
+// SetDetectors is updated.
 func (s *settingsService) applyEnvDetectorChange(previous, next config.Config) {
 	if reflect.DeepEqual(previous.EnvDetectors(), next.EnvDetectors()) {
 		return
@@ -587,7 +589,7 @@ func (s *settingsService) applyEnvDetectorChange(previous, next config.Config) {
 	s.mu.Unlock()
 	detectors := next.EnvDetectors()
 	if watch != nil {
-		go watch.Replan(detectors)
+		watch.Replan(detectors)
 		return
 	}
 	if setter, ok := env.(interface {

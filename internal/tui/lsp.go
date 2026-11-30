@@ -132,8 +132,10 @@ type lspState struct {
 	foldErr map[string]string
 	// comp is the open completion popup, or nil.
 	comp *lspCompletion
-	// popupPath is the document a code-action popup was opened for.
-	popupPath string
+	// popupPath is the document a code-action popup was opened for, and popupExpect
+	// its version when the request started (nil when the editor cannot tell).
+	popupPath   string
+	popupExpect *document.Version
 	// unavailable holds the languages whose server cannot run (its program is not installed,
 	// or it failed to start), with the reason. No document of such a language is sent until
 	// lsp_restart. noted holds the languages whose reason was already shown.
@@ -217,8 +219,9 @@ type lspCompletion struct {
 	origins []int
 	items   []CompletionItem
 	pop     *popup.Popup
-	// version is the document version the list was asked at, and versionOK says it
-	// is set. Acceptance passes it as the expected version so a changed document is
+	// version is the document version when the list opened (a server reply is
+	// dropped when the document changed since its request), and versionOK says it is
+	// set. Acceptance passes it as the expected version so a changed document is
 	// never edited with an item computed against older text.
 	version   document.Version
 	versionOK bool
@@ -262,10 +265,10 @@ const (
 	lspAskRename
 	lspAskCodeActions
 	lspAskResolveCodeAction
+	lspAskSignature
+	lspAskPeekDefinition
+	lspAskMouseHover
 )
-
-const lspAskPeekDefinition lspAsk = lspAskResolveCodeAction + 2
-const lspAskMouseHover lspAsk = lspAskResolveCodeAction + 3
 
 // lspPick is the tag of a popup row. Chosen runs what the row stands for. A
 // completion row carries its list, so the choice still inserts after the root has
@@ -319,12 +322,11 @@ type (
 		edits   WorkspaceEdit
 		actions []CodeAction
 		action  CodeAction
-		// version is the document version the request was asked at, captured when
-		// the request started. versionOK says it is set; a completion reply without
-		// it (one that opened the popup in Update) captures the current version when
-		// the popup opens.
-		version   document.Version
-		versionOK bool
+		// expect is the version the document at path had when a rename or a
+		// code-action request started, nil when the editor cannot tell. The edit the
+		// reply carries was computed against that text, so it is refused when the
+		// document has changed since.
+		expect *document.Version
 		// peek is the start of the definition's file for a peek, read in the request
 		// command so Update does no IO: up to peekLines lines from peekFrom.
 		peek     []string
@@ -451,7 +453,9 @@ func (m *Model) lspReconcile() tea.Cmd {
 		if seen[path] {
 			continue
 		}
-		if tr.state != lspClosed {
+		// A document still opening is closed by the open's reply (lspOpened): a close
+		// sent now could reach the port before the open and leave it open on the server.
+		if tr.state == lspOpen {
 			cmds = append(cmds, m.lspCloseCmd(path))
 		}
 		delete(s.tracks, path)
@@ -655,11 +659,15 @@ func (m *Model) lspMessage(msg tea.Msg) (tea.Cmd, bool) {
 }
 
 // lspOpened records the reply to a didOpen. A document is open once its reply
-// arrives without an error.
+// arrives without an error. A document whose track went away while the open was in
+// flight (its tab closed, LSP toggled off for it) is closed now that the server has it.
 func (m *Model) lspOpened(msg lspOpenedMsg) tea.Cmd {
 	s := &m.lsp
 	tr := s.tracks[msg.path]
 	if tr == nil {
+		if msg.err == nil {
+			return m.lspCloseCmd(msg.path)
+		}
 		return nil
 	}
 	tr.busy = false
@@ -792,17 +800,24 @@ func (m *Model) lspDiags(msg lspDiagsMsg) tea.Cmd {
 		if s.diags == nil {
 			s.diags = make(map[string][]Diagnostic)
 		}
-		s.diags[ev.Path] = ev.Items
+		// An unchanged set keeps its slice: the caches keyed on it (the overview ruler
+		// marks) are not rebuilt by every poll.
+		if !slices.Equal(s.diags[ev.Path], ev.Items) {
+			s.diags[ev.Path] = ev.Items
+		}
 		if s.diagVersion == nil {
 			s.diagVersion = make(map[string]diagVersion)
 		}
 		s.diagVersion[ev.Path] = diagVersion{version: ev.Version, versioned: ev.Versioned}
 	}
 	// The workspace list is authoritative for the panel: a server may drop a
-	// diagnostic, so replace it rather than merge. The progress list is replaced the
-	// same way: an entry the server ended is not reported again.
-	s.wsDiags = msg.workspaceDiags
-	s.diagRowsOK = false
+	// diagnostic, so replace it rather than merge; an unchanged list keeps its slice
+	// and the panel rows built from it. The progress list is replaced the same way:
+	// an entry the server ended is not reported again.
+	if !slices.EqualFunc(s.wsDiags, msg.workspaceDiags, sameFileDiagnostics) {
+		s.wsDiags = msg.workspaceDiags
+		s.diagRowsOK = false
+	}
 	s.progress = msg.progress
 	var cmds []tea.Cmd
 	for _, edit := range msg.workspace {
@@ -818,6 +833,11 @@ func (m *Model) lspDiags(msg lspDiagsMsg) tea.Cmd {
 		s.polling = false
 	}
 	return tea.Batch(cmds...)
+}
+
+// sameFileDiagnostics reports whether two stored files hold the same diagnostics.
+func sameFileDiagnostics(a, b FileDiagnostics) bool {
+	return a.Path == b.Path && a.Source == b.Source && slices.Equal(a.Items, b.Items)
 }
 
 // lspDropDiags forgets the diagnostics of a document, and tells the plugins that they
@@ -844,6 +864,7 @@ func (m *Model) lspServerDone(msg lspServerMsg) tea.Cmd {
 	case "restart":
 		s.stopped = false
 		s.unavailable, s.noted = nil, nil
+		s.forgetDataErrors()
 		if msg.lang != "" {
 			if s.forced == nil {
 				s.forced = make(map[string]bool)
@@ -859,6 +880,9 @@ func (m *Model) lspServerDone(msg lspServerMsg) tea.Cmd {
 		}
 	case "stop":
 		s.stopped = true
+		for path := range s.tracks {
+			m.lspDropData(path)
+		}
 		s.tracks = nil
 		s.wsDiags = nil
 		s.diagRowsOK = false
@@ -896,11 +920,11 @@ func (m *Model) lspReply(r lspReplyMsg) tea.Cmd {
 	case lspAskCompletion:
 		m.lspCompletions(r)
 	case lspAskRename:
-		return m.applyWorkspaceEdit(r.edits, m.workspaceEditNotice("Renamed"))
+		return m.applyRequestedEdit(r.edits, r.path, r.expect, m.workspaceEditNotice("Renamed"))
 	case lspAskCodeActions:
-		m.lspCodeActions(r.path, r.actions)
+		m.lspCodeActions(r.path, r.expect, r.actions)
 	case lspAskResolveCodeAction:
-		return m.applyCodeAction(r.path, r.action)
+		return m.applyCodeAction(r.path, r.expect, r.action)
 	case lspAskSignature:
 		m.lspSignature(r.text)
 	case lspAskPeekDefinition:
@@ -1056,6 +1080,18 @@ func (m *Model) lspPeek(r lspReplyMsg) {
 // symbol and what it found wrong with it, as Fresh's hover does. Without any text there is a
 // notice.
 func (m *Model) lspHover(path string, at buffer.Pos, text string) {
+	items := m.lspHoverItems(path, at, text)
+	if len(items) == 0 {
+		m.notice = uiText("gvim.notice.lsp.no_hover", "No hover information")
+		return
+	}
+	m.lspPopup(uiText("gvim.lsp.popup_hover", "Hover"), items)
+}
+
+// lspHoverItems is the rows of a hover popup: the diagnostics that cover the position,
+// then the hover text, each line wrapped to the popup width. It is empty when there is
+// neither.
+func (m *Model) lspHoverItems(path string, at buffer.Pos, text string) []popup.Item {
 	var items []popup.Item
 	width := popup.TextWidth(m.width)
 	add := func(line string) {
@@ -1072,12 +1108,7 @@ func (m *Model) lspHover(path string, at buffer.Pos, text string) {
 			add(line)
 		}
 	}
-	if strings.TrimSpace(text) == "" {
-		if len(items) == 0 {
-			m.notice = uiText("gvim.notice.lsp.no_hover", "No hover information")
-			return
-		}
-	} else {
+	if strings.TrimSpace(text) != "" {
 		if len(diags) > 0 {
 			items = append(items, popup.Item{Label: ""})
 		}
@@ -1085,23 +1116,21 @@ func (m *Model) lspHover(path string, at buffer.Pos, text string) {
 			add(line)
 		}
 	}
-	m.lspPopup(uiText("gvim.lsp.popup_hover", "Hover"), items)
+	return items
 }
 
 // lspCompletions lists the completion items in a popup. The choice is accepted by
 // Enter, by Tab, or by completion_accept.
 func (m *Model) lspCompletions(r lspReplyMsg) {
-	m.openCompletionItems(r.path, r.at, r.items, r.version, r.versionOK, 0)
+	m.openCompletionItems(r.path, r.at, r.items, 0)
 }
 
 // openCompletionItems is the one completion-list renderer: the server list, the
 // buffer-word list and a re-filtered list all come through it, so row data and the
 // acceptance guard stay the same. selected is the row to highlight; a re-filter
 // passes the row the candidate had before so Backspace/typing keep the user's choice.
-// versionOK false means the caller has no request version (a local list or a
-// re-filter), so the current document version is captured as the guard.
-func (m *Model) openCompletionItems(path string, at buffer.Pos, items []CompletionItem, version document.Version, versionOK bool, selected int) *lspCompletion {
-	return m.openCompletionList(path, at, items, items, identityOrigins(len(items)), version, versionOK, selected)
+func (m *Model) openCompletionItems(path string, at buffer.Pos, items []CompletionItem, selected int) *lspCompletion {
+	return m.openCompletionList(path, at, items, items, identityOrigins(len(items)), selected)
 }
 
 // identityOrigins is the origins slice for a list shown exactly as it is stored.
@@ -1117,17 +1146,14 @@ func identityOrigins(n int) []int {
 // rows that match the current prefix) and origins (each shown row's index in all).
 // The server list, the local buffer-word list, a merge reply and a re-filter all use
 // it, so identity, acceptance and the version guard stay in one place.
-func (m *Model) openCompletionList(path string, at buffer.Pos, all, shown []CompletionItem, origins []int, version document.Version, versionOK bool, selected int) *lspCompletion {
+func (m *Model) openCompletionList(path string, at buffer.Pos, all, shown []CompletionItem, origins []int, selected int) *lspCompletion {
 	if len(shown) == 0 {
 		m.notice = uiText("gvim.notice.lsp.no_completions", "No completions")
 		return nil
 	}
 	c := &lspCompletion{path: path, at: at, all: all, items: shown, origins: origins}
-	c.version, c.versionOK = version, versionOK
-	if !c.versionOK {
-		if ve, ok := m.ed.(lspVersionedEditor); ok {
-			c.version, c.versionOK = ve.DocumentVersion(path)
-		}
+	if ve, ok := m.ed.(lspVersionedEditor); ok {
+		c.version, c.versionOK = ve.DocumentVersion(path)
 	}
 	rows := make([]popup.Item, len(shown))
 	for i, it := range shown {
@@ -1139,8 +1165,9 @@ func (m *Model) openCompletionList(path string, at buffer.Pos, all, shown []Comp
 }
 
 // lspCodeActions lists the code actions in a popup: the title, and the server and
-// kind of the action, with a preferred action marked.
-func (m *Model) lspCodeActions(path string, actions []CodeAction) {
+// kind of the action, with a preferred action marked. expect is the document's
+// version when the request started, kept for the chosen action's edit.
+func (m *Model) lspCodeActions(path string, expect *document.Version, actions []CodeAction) {
 	if len(actions) == 0 {
 		m.notice = uiText("gvim.lsp.no_code_actions", "No code actions")
 		return
@@ -1156,7 +1183,7 @@ func (m *Model) lspCodeActions(path string, actions []CodeAction) {
 		}
 		items[i] = popup.Item{Label: a.Title, Detail: detail, Data: lspPick{ask: lspAskCodeActions, action: a}}
 	}
-	m.lsp.popupPath = path
+	m.lsp.popupPath, m.lsp.popupExpect = path, expect
 	m.lspPopup(uiText("gvim.lsp.popup_code_actions", "Code Actions"), items)
 }
 
@@ -1169,34 +1196,36 @@ func (m *Model) lspChosen(pick lspPick) tea.Cmd {
 	case lspAskCompletion:
 		return m.acceptCompletion(pick.comp, pick.item)
 	case lspAskCodeActions:
-		return m.chooseCodeAction(m.lsp.popupPath, pick.action)
+		return m.chooseCodeAction(m.lsp.popupPath, m.lsp.popupExpect, pick.action)
 	}
 	return nil
 }
 
 // chooseCodeAction starts applying a chosen code action. An action that has
 // neither an edit nor a command needs a resolve request first, and the resolved
-// action is applied when its reply arrives.
-func (m *Model) chooseCodeAction(path string, action CodeAction) tea.Cmd {
+// action is applied when its reply arrives. expect is the document's version when
+// the code actions were asked for.
+func (m *Model) chooseCodeAction(path string, expect *document.Version, action CodeAction) tea.Cmd {
 	if action.NeedsResolve {
-		return m.resolveCodeAction(path, action)
+		return m.resolveCodeAction(path, expect, action)
 	}
-	return m.applyCodeAction(path, action)
+	return m.applyCodeAction(path, expect, action)
 }
 
 // resolveCodeAction asks the server to complete a code action.
-func (m *Model) resolveCodeAction(path string, action CodeAction) tea.Cmd {
+func (m *Model) resolveCodeAction(path string, expect *document.Version, action CodeAction) tea.Cmd {
 	port := m.lsp.port
 	return func() tea.Msg {
 		resolved, err := port.ResolveCodeAction(path, action)
-		return lspReplyMsg{ask: lspAskResolveCodeAction, path: path, action: resolved, err: err}
+		return lspReplyMsg{ask: lspAskResolveCodeAction, path: path, action: resolved, expect: expect, err: err}
 	}
 }
 
 // applyCodeAction applies one code action: its edit first, then its command, in
 // that order even when the edit has to read files. It returns the command that
-// runs after the edit.
-func (m *Model) applyCodeAction(path string, action CodeAction) tea.Cmd {
+// runs after the edit. The edit is refused, and the command not run, when the
+// document changed since expect (applyRequestedEdit).
+func (m *Model) applyCodeAction(path string, expect *document.Version, action CodeAction) tea.Cmd {
 	after := func(FileEditResult) tea.Cmd {
 		if action.Command == nil {
 			return nil
@@ -1207,7 +1236,7 @@ func (m *Model) applyCodeAction(path string, action CodeAction) tea.Cmd {
 		return after(FileEditResult{})
 	}
 	m.notice = uiTextVars("gvim.lsp.applying", "Applying %{title}…", map[string]any{"title": action.Title})
-	return m.applyWorkspaceEdit(*action.Edit, after)
+	return m.applyRequestedEdit(*action.Edit, path, expect, after)
 }
 
 // executeCommand runs a code action's command on the server that offered it. Some
@@ -1834,8 +1863,14 @@ func (m *Model) lspAsked(ask lspAsk) tea.Cmd {
 // as an lspReplyMsg.
 func (m *Model) lspRequest(ask lspAsk, path string, at buffer.Pos, name string) tea.Cmd {
 	port := m.lsp.port
+	var expect *document.Version
+	if ve, ok := m.ed.(lspVersionedEditor); ok && (ask == lspAskRename || ask == lspAskCodeActions) {
+		if v, ok := ve.DocumentVersion(path); ok {
+			expect = &v
+		}
+	}
 	return func() tea.Msg {
-		r := lspReplyMsg{ask: ask, path: path, at: at}
+		r := lspReplyMsg{ask: ask, path: path, at: at, expect: expect}
 		switch ask {
 		case lspAskDefinition:
 			r.locs, r.err = port.Definition(path, at)
@@ -2187,6 +2222,7 @@ func (m *Model) lspServerActionDone(msg lspServerActionMsg) tea.Cmd {
 	if msg.err != nil {
 		m.notice = msg.err.Error()
 	}
+	s.forgetDataErrors()
 	switch msg.action {
 	case "restart":
 		s.stale = true
@@ -2327,7 +2363,8 @@ func (m *Model) lspToggle() tea.Cmd {
 	delete(s.tracks, path)
 	m.lspDropDiags(path)
 	m.lspDropData(path)
-	if tr != nil && tr.state != lspClosed {
+	// A document still opening is closed by the open's reply (lspOpened).
+	if tr != nil && tr.state == lspOpen {
 		return m.lspCloseCmd(path)
 	}
 	return nil

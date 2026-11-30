@@ -96,7 +96,7 @@ func TestScrollMarginKeepsLinesAroundTheCaret(t *testing.T) {
 		t.Run(tt.Name, func(t *testing.T) {
 			t.Parallel()
 			e := New(Options{Rows: 10, Cols: 40, ScrollOffset: tt.margin})
-			e.docs = []*document.Document{document.NewDocument("", numbered(30))}
+			setTabs(e, document.NewDocument("", numbered(30)))
 			e.switchTo(0)
 			marksCaret(e, tt.Start, 0)
 			e.Active().Top = tt.top
@@ -116,7 +116,7 @@ func TestScrollMarginKeepsLinesAroundTheCaret(t *testing.T) {
 func TestScrollMarginLeavesAClickedCaretAlone(t *testing.T) {
 	t.Parallel()
 	e := New(Options{Rows: 10, Cols: 40, ScrollOffset: 3})
-	e.docs = []*document.Document{document.NewDocument("", numbered(60))}
+	setTabs(e, document.NewDocument("", numbered(60)))
 	e.switchTo(0)
 	e.Active().Top = 20
 	e.SetCursor(caretPos(20, 0), false) // a click on the top row
@@ -129,7 +129,7 @@ func TestScrollMarginLeavesAClickedCaretAlone(t *testing.T) {
 func TestScrollViewKeepsTheCaretInsideTheMargin(t *testing.T) {
 	t.Parallel()
 	e := New(Options{Rows: 10, Cols: 40, ScrollOffset: 3})
-	e.docs = []*document.Document{document.NewDocument("", numbered(60))}
+	setTabs(e, document.NewDocument("", numbered(60)))
 	e.switchTo(0)
 	e.Active().Top = 10
 	marksCaret(e, 12, 0)
@@ -176,7 +176,7 @@ func TestJumpsRecenterTheView(t *testing.T) {
 		t.Run(tt.Name, func(t *testing.T) {
 			t.Parallel()
 			e := New(Options{Rows: 11, Cols: 40})
-			e.docs = []*document.Document{document.NewDocument("", numbered(60))}
+			setTabs(e, document.NewDocument("", numbered(60)))
 			e.switchTo(0)
 			tt.do(t, e)
 			d := e.Active()
@@ -193,7 +193,7 @@ func TestJumpsRecenterTheView(t *testing.T) {
 func TestJumpWithinTheViewDoesNotRecenter(t *testing.T) {
 	t.Parallel()
 	e := New(Options{Rows: 11, Cols: 40})
-	e.docs = []*document.Document{document.NewDocument("", numbered(60))}
+	setTabs(e, document.NewDocument("", numbered(60)))
 	e.switchTo(0)
 	if err := e.GotoLine(4, 1); err != nil {
 		t.Fatal(err)
@@ -206,7 +206,7 @@ func TestJumpWithinTheViewDoesNotRecenter(t *testing.T) {
 func TestScrollMarginNeverScrollsUpOnMoveDown(t *testing.T) {
 	t.Parallel()
 	e := New(Options{Rows: 10, Cols: 40, ScrollOffset: 3})
-	e.docs = []*document.Document{document.NewDocument("", numbered(30))}
+	setTabs(e, document.NewDocument("", numbered(30)))
 	e.switchTo(0)
 	e.ScrollBy(22) // the wheel may scroll past the end
 	marksCaret(e, 28, 0)

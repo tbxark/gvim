@@ -147,7 +147,7 @@ func TestReleaseDocWithAJobRunningClosesWhenTheResultArrives(t *testing.T) {
 	opts, ledger := ledgerOptions()
 	e := New(opts)
 	d := openLargeNamed(t, e, "big.txt", lineText(400))
-	e.docs = append(e.docs, document.NewDocument("", "other"))
+	e.addDoc(document.NewDocument("", "other"))
 	job, ok := e.PlanIndex()
 	if !ok {
 		t.Fatal("no job")
@@ -174,7 +174,7 @@ func TestReleaseDocWithAJobRunningClosesWhenTheResultArrives(t *testing.T) {
 func TestReleaseDocDropsPendingWork(t *testing.T) {
 	t.Parallel()
 	e, d := openLarge(t, largeOptions(), lineText(400))
-	e.docs = append(e.docs, document.NewDocument("", "other"))
+	e.addDoc(document.NewDocument("", "other"))
 	if err := e.GotoLine(390, 1); err != nil {
 		t.Fatal(err)
 	}
@@ -419,5 +419,148 @@ func TestFollowDiskLargeNoReadFile(t *testing.T) {
 	}
 	if !strings.HasPrefix(d.Buffer.Line(2), "line") {
 		t.Fatal("the document is not readable after the move")
+	}
+}
+
+func TestReleaseDocForgetsNavigationReferences(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	e := New(Options{})
+	var docs []*document.Document
+	for _, name := range []string{"a.txt", "b.txt"} {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte("0\n1\n2\n3\n4\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := e.OpenFile(path); err != nil {
+			t.Fatal(err)
+		}
+		navGoto(t, e, 3)
+		docs = append(docs, e.Active())
+	}
+	a, b := docs[0], docs[1]
+	if r := e.Do("set_bookmark", slotArgs("1")); r.Err != nil {
+		t.Fatal(r.Err)
+	}
+	navDo(t, e, "set_mark")
+	e.switchTo(e.indexOfDoc(a))
+	if e.prevDoc != b || !e.marking(b) {
+		t.Fatal("the setup did not reference b")
+	}
+	if err := e.CloseTab(e.indexOfDoc(b), true); err != nil {
+		t.Fatal(err)
+	}
+	for i, en := range e.extras.jumps.entries {
+		if en.Doc == b {
+			t.Fatalf("jump entry %d still refers to the closed document", i)
+		}
+	}
+	if _, ok := e.extras.slots["1"]; ok {
+		t.Fatal("the bookmark still refers to the closed document")
+	}
+	if e.extras.marked[b] || e.prevDoc == b {
+		t.Fatalf("marked = %v, prevDoc closed = %v", e.extras.marked[b], e.prevDoc == b)
+	}
+	if h := e.extras.jumps; len(h.entries) > 0 && (h.cur < 0 || h.cur >= len(h.entries)) {
+		t.Fatalf("cur = %d with %d entries", h.cur, len(h.entries))
+	}
+	// The places in the open tab still work.
+	navDo(t, e, "navigate_back")
+	if e.Active() != a || navLine(e) != 0 {
+		t.Fatalf("navigate_back went to line %d of %q", navLine(e), e.Active().Name())
+	}
+}
+
+func TestForgetNavKeepsTheCurrentPlace(t *testing.T) {
+	t.Parallel()
+	a, b := document.NewDocument("", "a"), document.NewDocument("", "b")
+	tests := []struct {
+		Name    string
+		Docs    []*document.Document
+		Cur     int
+		WantLen int
+		WantCur int
+	}{
+		{"current kept", []*document.Document{a, b, a, b}, 2, 2, 1},
+		{"current removed with kept after", []*document.Document{a, b, a}, 1, 2, 1},
+		{"current removed at the end", []*document.Document{a, a, b}, 2, 2, 1},
+		{"all removed", []*document.Document{b, b}, 1, 0, 0},
+	}
+	for _, tc := range tests {
+		t.Run(tc.Name, func(t *testing.T) {
+			t.Parallel()
+			e := New(Options{})
+			for i, d := range tc.Docs {
+				e.extras.jumps.entries = append(e.extras.jumps.entries, document.JumpEntry{Doc: d, Pos: buffer.Pos{Line: i}})
+			}
+			e.extras.jumps.cur = tc.Cur
+			e.forgetNav(b)
+			h := e.extras.jumps
+			if len(h.entries) != tc.WantLen || h.cur != tc.WantCur {
+				t.Fatalf("len = %d, cur = %d, want %d, %d", len(h.entries), h.cur, tc.WantLen, tc.WantCur)
+			}
+		})
+	}
+}
+
+// TestRemotePathNeedsAsyncLoadButIsNotLarge is the regression test for the remote check
+// that made every remote file look large: a remote file has no large file mode, but its
+// read must still run off the update loop.
+func TestRemotePathNeedsAsyncLoadButIsNotLarge(t *testing.T) {
+	t.Parallel()
+	opts, _ := ledgerOptions()
+	local := New(opts)
+	big := writeLargeFile(t, "big.txt", lineText(150))
+	small := filepath.Join(t.TempDir(), "small.txt")
+	if err := os.WriteFile(small, []byte("x\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	opts.FileAccess = remoteAccess{data: "x"}
+	remote := New(opts)
+	cases := []struct {
+		name         string
+		e            *Editor
+		path         string
+		large, async bool
+	}{
+		{"local large", local, big, true, true},
+		{"local small", local, small, false, false},
+		{"remote", remote, "/remote/a.txt", false, true},
+		{"remote at a large local path", remote, big, false, true},
+	}
+	for _, c := range cases {
+		if got := c.e.IsLargePath(c.path); got != c.large {
+			t.Errorf("%s: IsLargePath = %v, want %v", c.name, got, c.large)
+		}
+		if got := c.e.NeedsAsyncLoad(c.path); got != c.async {
+			t.Errorf("%s: NeedsAsyncLoad = %v, want %v", c.name, got, c.async)
+		}
+	}
+}
+
+// TestOpenLoadedPreviewReplacesThePreview checks a document read off the update loop opens
+// in the preview tab, in place of the previous preview, and that an open path only
+// activates its tab.
+func TestOpenLoadedPreviewReplacesThePreview(t *testing.T) {
+	t.Parallel()
+	e := New(Options{FileAccess: remoteAccess{data: "x"}})
+	load := func(p string) *document.Document {
+		d, err := e.LoadFunc(p)()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	e.OpenLoaded(load("/remote/keep.txt"))
+	e.OpenLoadedPreview(load("/remote/a.txt"))
+	e.OpenLoadedPreview(load("/remote/b.txt"))
+	tabs := e.Tabs()
+	if len(tabs) != 2 || tabs[1].Path != "/remote/b.txt" || !tabs[1].Preview || !tabs[1].Active || tabs[0].Preview {
+		t.Fatalf("tabs = %+v, want keep.txt and the preview b.txt, active", tabs)
+	}
+	e.OpenLoadedPreview(load("/remote/keep.txt"))
+	tabs = e.Tabs()
+	if len(tabs) != 2 || !tabs[0].Active || tabs[0].Preview {
+		t.Fatalf("tabs = %+v, want the open keep.txt activated, still permanent", tabs)
 	}
 }

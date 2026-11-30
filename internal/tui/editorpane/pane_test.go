@@ -743,3 +743,114 @@ func TestExpandedGeomMatchesExpandCells(t *testing.T) {
 		})
 	}
 }
+
+// TestInsertedRowsScrollbarIsBoundedOnALongDocument checks a long document with a virtual
+// line does not ask for the rows of every line on each frame: the scrollbar maps lines
+// there, so a render asks about the lines it shows and the last page only.
+func TestInsertedRowsScrollbarIsBoundedOnALongDocument(t *testing.T) {
+	t.Parallel()
+	lines := make([]string, 50_000)
+	for i := range lines {
+		lines[i] = "x"
+	}
+	calls := 0
+	p := Pane{Doc: &fakeDoc{lines: lines}, Top: 20_000, ExtraRows: func(line int) ExtraRows {
+		calls++
+		if line == 0 {
+			return ExtraRows{Above: []ExtraRow{{Text: "virtual"}}}
+		}
+		return ExtraRows{}
+	}}
+	p.Render(80, 24)
+	if calls > 500 {
+		t.Fatalf("one render asked for the extra rows %d times, want the visible lines and the last page only", calls)
+	}
+}
+
+// TestScrollTopForInvertsTheInsertedRowsThumb checks a track press inverts the thumb that
+// counts inserted rows: the first row is the top, the last row is the last page, whose thumb
+// rests on the bottom of the track with the end of the document on screen.
+func TestScrollTopForInvertsTheInsertedRowsThumb(t *testing.T) {
+	t.Parallel()
+	var lines []string
+	for i := range 10 {
+		lines = append(lines, fmt.Sprintf("line %d", i))
+	}
+	extras := func(line int) ExtraRows {
+		if line == 9 {
+			return ExtraRows{Below: []ExtraRow{{Text: "one"}, {Text: "two"}, {Text: "three"}}}
+		}
+		return ExtraRows{}
+	}
+	const w, h = 20, 5
+	p := Pane{Doc: newDoc(lines...), ExtraRows: extras}
+	if top := p.ScrollTopFor(w, h, 0); top != 0 {
+		t.Errorf("press on the first track row gave top %d, want 0", top)
+	}
+	prev := 0
+	for row := range h {
+		top := p.ScrollTopFor(w, h, row)
+		if top < prev {
+			t.Errorf("press on row %d gave top %d, above the top %d of the row before", row, top, prev)
+		}
+		prev = top
+	}
+	last := Pane{Doc: newDoc(lines...), ExtraRows: extras, Top: p.ScrollTopFor(w, h, h-1)}
+	f, ok := last.newFrame(w, h)
+	if !ok {
+		t.Fatal("no frame")
+	}
+	if start, length := f.thumb(); start+length != h {
+		t.Errorf("after a press on the last track row (top %d) the thumb ends at %d, want %d", last.Top, start+length, h)
+	}
+	if rows := strings.Join(last.Render(w, h).Plain(), "\n"); !strings.Contains(rows, "three") {
+		t.Errorf("the end of the document is not on screen after a press on the last track row (top %d)", last.Top)
+	}
+}
+
+// TestOverflowCountsDisplayRows checks the vertical scrollbar shows when wrapped or inserted
+// rows overflow the body although the lines fit it, and not when the rows fit.
+func TestOverflowCountsDisplayRows(t *testing.T) {
+	t.Parallel()
+	long := strings.Repeat("word ", 12) // three rows in a 20-column pane
+	tests := []struct {
+		name string
+		pane Pane
+		want bool
+	}{
+		{"short lines fit", Pane{Doc: newDoc("a", "b", "c"), Wrap: true}, false},
+		{"wrapped rows overflow", Pane{Doc: newDoc(long, long, long), Wrap: true}, true},
+		{"inserted rows overflow", Pane{Doc: newDoc("a", "b"), ExtraRows: func(line int) ExtraRows {
+			return ExtraRows{Below: []ExtraRow{{Text: "v"}, {Text: "v"}, {Text: "v"}}}
+		}}, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f, ok := tt.pane.newFrame(20, 5)
+			if !ok {
+				t.Fatal("no frame")
+			}
+			if f.overflow != tt.want {
+				t.Fatalf("overflow = %v, want %v", f.overflow, tt.want)
+			}
+		})
+	}
+}
+
+// TestFrameDoesNotEscapeOnLayoutQueries checks a laid-out line and a selection test do not
+// copy the frame to the heap: the caret, hit and paint paths ask for them on every row.
+func TestFrameDoesNotEscapeOnLayoutQueries(t *testing.T) {
+	doc := newDoc("hello world", "second line")
+	doc.selected, doc.anchor, doc.head = true, buffer.Pos{Line: 0, Col: 2}, buffer.Pos{Line: 1, Col: 3}
+	f, ok := Pane{Doc: doc}.newFrame(40, 5)
+	if !ok {
+		t.Fatal("no frame")
+	}
+	f.layoutLine(0, false) // kept for the frame
+	if n := testing.AllocsPerRun(100, func() { f.layoutLine(0, false) }); n != 0 {
+		t.Errorf("a kept line costs %v allocations, want 0", n)
+	}
+	if n := testing.AllocsPerRun(100, func() { _ = f.selectedIn(0) }); n > 2 {
+		t.Errorf("selectedIn costs %v allocations, want at most 2 (the selections of the line and the test)", n)
+	}
+}

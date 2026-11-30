@@ -98,12 +98,12 @@ func TestReplace(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			b := buffer.New(tt.text)
-			got, err := Replace(b, tt.q, tt.repl, tt.m)
+			got, err := ReplaceAt(b, tt.q, tt.repl, tt.m)
 			if err != nil {
-				t.Fatalf("Replace() error = %v", err)
+				t.Fatalf("ReplaceAt() error = %v", err)
 			}
 			if got != tt.wantRet {
-				t.Fatalf("Replace() returned %q, want %q", got, tt.wantRet)
+				t.Fatalf("ReplaceAt() returned %q, want %q", got, tt.wantRet)
 			}
 			if b.Text() != tt.want {
 				t.Fatalf("buffer = %q, want %q", b.Text(), tt.want)
@@ -115,9 +115,9 @@ func TestReplace(t *testing.T) {
 func TestReplaceNotAMatch(t *testing.T) {
 	t.Parallel()
 	b := buffer.New("abc")
-	_, err := Replace(b, Query{Text: "x"}, "y", m(0, 0, 0, 1))
+	_, err := ReplaceAt(b, Query{Text: "x"}, "y", m(0, 0, 0, 1))
 	if !errors.Is(err, ErrNoMatch) {
-		t.Fatalf("Replace() error = %v, want ErrNoMatch", err)
+		t.Fatalf("ReplaceAt() error = %v, want ErrNoMatch", err)
 	}
 	if b.Text() != "abc" {
 		t.Fatalf("buffer changed to %q on a failed Replace", b.Text())
@@ -127,8 +127,8 @@ func TestReplaceNotAMatch(t *testing.T) {
 func TestReplaceUndo(t *testing.T) {
 	t.Parallel()
 	b := buffer.New("foo bar")
-	if _, err := Replace(b, Query{Text: "foo", CaseSensitive: true}, "baz", m(0, 0, 0, 3)); err != nil {
-		t.Fatalf("Replace() error = %v", err)
+	if _, err := ReplaceAt(b, Query{Text: "foo", CaseSensitive: true}, "baz", m(0, 0, 0, 3)); err != nil {
+		t.Fatalf("ReplaceAt() error = %v", err)
 	}
 	if b.Text() != "baz bar" {
 		t.Fatalf("after Replace, buffer = %q, want %q", b.Text(), "baz bar")

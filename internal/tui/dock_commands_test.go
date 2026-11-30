@@ -244,10 +244,10 @@ func TestRestartTerminalClosesTheShellAndStartsAnotherInItsDirectory(t *testing.
 	if len(starter.terms) != 2 {
 		t.Fatalf("shells started = %d, want 2", len(starter.terms))
 	}
-	if !starter.terms[0].closed {
+	if !starter.terms[0].isClosed() {
 		t.Fatal("the running shell was not closed by the restart")
 	}
-	if starter.terms[1].closed {
+	if starter.terms[1].isClosed() {
 		t.Fatal("the new shell was closed")
 	}
 	if m.dock.Exited() || !m.dock.Running() {

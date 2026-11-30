@@ -142,3 +142,31 @@ func TestNoGitPortSendsNoStatus(t *testing.T) {
 		t.Fatalf("Init without a git port sent %d messages", len(msgs))
 	}
 }
+
+// TestGitStatusReadsOneAtATime is the regression test for a git status read per watcher
+// event: the requests while a read runs start one more read when it ends, not one each.
+func TestGitStatusReadsOneAtATime(t *testing.T) {
+	t.Parallel()
+	g := &fakeGit{marks: map[string]rune{"/ws/f1": 'M'}}
+	m := newGitModel(t, g)
+	first := m.gitCmd()
+	if first == nil {
+		t.Fatal("no git status read started")
+	}
+	for range 3 {
+		if cmd := m.gitCmd(); cmd != nil {
+			t.Fatal("a second git status read started while one runs")
+		}
+	}
+	_, again := m.Update(first())
+	msgs := collect(again)
+	if len(msgs) != 1 {
+		t.Fatalf("the read that ended started %d messages, want the one read asked for meanwhile", len(msgs))
+	}
+	if _, last := m.Update(msgs[0]); last != nil {
+		t.Fatal("a read started with no request pending")
+	}
+	if len(g.asked) != 2 || m.root.gitMarks["/ws/f1"] != 'M' {
+		t.Fatalf("asked %v, marks %v; want two reads and the marks applied", g.asked, m.root.gitMarks)
+	}
+}

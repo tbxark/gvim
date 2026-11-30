@@ -39,7 +39,7 @@ func startProjectSearchSession(t *testing.T, root, file string, w, h int) *uites
 	deps := uiadapter.NewDeps(ed, keymap.Default(), th, tree, index)
 	deps.Root.ProjectSearch = search
 	deps.Root.ProjectReplace = search
-	deps.Root.GitGrep = gitGrep{}
+	deps.Root.GitGrep = localGitGrep()
 	return uitest.Start(t, tui.New(deps), w, h)
 }
 

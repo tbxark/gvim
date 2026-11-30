@@ -1419,9 +1419,15 @@ func (p *Panel) activate() tea.Cmd {
 // replaceCmd asks the root to confirm and apply a replacement. Replace All (Alt+Enter)
 // replaces every checked match; the scoped form (Shift+Enter) replaces the focused row
 // alone: a file row means its checked matches, a match row means that single match.
+// Nothing is replaced while a search runs: the rows may still answer an older query, or
+// hold part of the matches only.
 func (p *Panel) replaceCmd(scoped bool) tea.Cmd {
 	if p.git {
 		p.errText = "Git Grep is read-only"
+		return nil
+	}
+	if p.loading {
+		p.notice = "Searching: replace once the search is done"
 		return nil
 	}
 	var req ReplaceRequest

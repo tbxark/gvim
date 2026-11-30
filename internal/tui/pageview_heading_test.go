@@ -34,3 +34,21 @@ func TestPageViewHeadingScrollbarMarks(t *testing.T) {
 		t.Fatalf("marks after the edit = %+v", p.TrackMarks)
 	}
 }
+
+// TestPageViewHeadingMarksSkipFencedCode is the regression test for the heading marks'
+// own line check: a "# comment" in a fenced code block got a heading mark.
+func TestPageViewHeadingMarksSkipFencedCode(t *testing.T) {
+	t.Parallel()
+	m, ed := viewModelWith(t, editor.New(editor.Options{}), DefaultViewOptions(),
+		"# One\n```sh\n# comment\n```\n## Two\n", 60, 12)
+	ed.Active().SetLanguage("markdown")
+	runAction(t, m, "toggle_page_view")
+	p := m.viewPane(m.layout().FocusedPane(), m.paneGeometry(m.layout().FocusedPane(), m.ed.Active()), m.ed.Active())
+	var lines []int
+	for _, mk := range p.TrackMarks {
+		lines = append(lines, mk.From)
+	}
+	if len(lines) != 2 || lines[0] != 0 || lines[1] != 4 {
+		t.Fatalf("heading marks on lines %v, want 0 and 4", lines)
+	}
+}

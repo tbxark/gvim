@@ -510,7 +510,7 @@ func (b *Buffer) insertRaw(p Pos, s string) Pos {
 		default:
 			b.lines[p.Line] = slices.Concat(line[:p.Col], []rune(s), line[p.Col:])
 		}
-		b.noteEdit(p.Line, p.Line, 0)
+		b.noteEdit(p.Line, p.Line, 0, false)
 		return end
 	}
 	parts := strings.Split(s, "\n")
@@ -523,7 +523,7 @@ func (b *Buffer) insertRaw(p Pos, s string) Pos {
 	}
 	inserted = append(inserted, slices.Concat([]rune(parts[len(parts)-1]), tail))
 	b.lines = slices.Replace(b.lines, p.Line, p.Line+1, inserted...)
-	b.noteEdit(p.Line, end.Line, len(parts)-1)
+	b.noteEdit(p.Line, end.Line, len(parts)-1, p.Col == 0)
 	return end
 }
 
@@ -541,14 +541,14 @@ func (b *Buffer) deleteRaw(from, to Pos) {
 		default:
 			b.lines[from.Line] = slices.Concat(line[:from.Col], line[to.Col:])
 		}
-		b.noteEdit(from.Line, from.Line, 0)
+		b.noteEdit(from.Line, from.Line, 0, false)
 		return
 	}
 	head := b.lines[from.Line][:from.Col]
 	tail := b.lines[to.Line][to.Col:]
 	joined := slices.Concat(head, tail)
 	b.lines = slices.Replace(b.lines, from.Line, to.Line+1, joined)
-	b.noteEdit(from.Line, from.Line, from.Line-to.Line)
+	b.noteEdit(from.Line, from.Line, from.Line-to.Line, from.Col == 0 && to.Col == 0)
 }
 
 // advance returns the position reached after typing s starting at p.

@@ -60,8 +60,8 @@ func TestReadSearchableSkipFrom(t *testing.T) {
 		{1, false},
 	}
 	for _, tt := range tests {
-		if _, ok := pluginhost.ReadSearchable(path, tt.skipFrom); ok != tt.want {
-			t.Errorf("pluginhost.ReadSearchable(100-byte file, skipFrom %d) = %v, want %v", tt.skipFrom, ok, tt.want)
+		if _, skip := pluginhost.ReadSearchable(path, tt.skipFrom); (skip == "") != tt.want {
+			t.Errorf("pluginhost.ReadSearchable(100-byte file, skipFrom %d) skip = %q, want searched %v", tt.skipFrom, skip, tt.want)
 		}
 	}
 }

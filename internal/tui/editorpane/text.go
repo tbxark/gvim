@@ -134,21 +134,7 @@ func (f frame) layoutLine(i int, styled bool) line {
 	}
 	var ln line
 	if lm, ok := f.doc.(LayoutMemo); ok && !isLarge(f.doc) {
-		pageCompose := f.pageOn && f.pageMarkdown
-		pageMeasure := 0
-		revealed, caretOnLine := false, false
-		if pageCompose {
-			pageMeasure = f.pageMeasure
-			if !f.noPageReveal {
-				revealed = f.revealed(i)
-				caretOnLine = f.caret.Line == i
-			}
-		}
-		key := layoutKey{
-			line: i, wrapW: f.wrapW, tab: f.tab, wrap: f.wrap, hang: f.fx.hang,
-			pageCompose: pageCompose, pageMeasure: pageMeasure, revealed: revealed, caretOnLine: caretOnLine,
-		}
-		ln = lm.MemoValue(key, func() any { return f.layout(i, false) }).(line)
+		ln = f.memoLayout(lm, i)
 	} else {
 		ln = f.layout(i, false)
 	}
@@ -158,6 +144,27 @@ func (f frame) layoutLine(i int, styled bool) line {
 	}
 	f.fx.plain[i] = ln
 	return ln
+}
+
+// memoLayout is the layout of line i without paint attributes, kept in the document's
+// memo. It is apart from layoutLine because the compute closure takes the frame to the
+// heap: only a line the frame has not laid out yet pays for that copy.
+func (f frame) memoLayout(lm LayoutMemo, i int) line {
+	pageCompose := f.pageOn && f.pageMarkdown
+	pageMeasure := 0
+	revealed, caretOnLine := false, false
+	if pageCompose {
+		pageMeasure = f.pageMeasure
+		if !f.noPageReveal {
+			revealed = f.revealed(i)
+			caretOnLine = f.caret.Line == i
+		}
+	}
+	key := layoutKey{
+		line: i, wrapW: f.wrapW, tab: f.tab, wrap: f.wrap, hang: f.fx.hang,
+		pageCompose: pageCompose, pageMeasure: pageMeasure, revealed: revealed, caretOnLine: caretOnLine,
+	}
+	return lm.MemoValue(key, func() any { return f.layout(i, false) }).(line)
 }
 
 // layout is layoutLine without the memo.
@@ -336,8 +343,9 @@ func (f frame) selectedIn(i int) func(col int) bool {
 	if len(here) == 0 {
 		return nil
 	}
+	off := f.off // the closure keeps the column, not the frame
 	return func(col int) bool {
-		p := buffer.Pos{Line: i, Col: col + f.off}
+		p := buffer.Pos{Line: i, Col: col + off}
 		for _, s := range here {
 			from, to := s.Ordered()
 			if !p.Less(from) && p.Less(to) {

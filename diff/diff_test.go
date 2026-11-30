@@ -1,9 +1,10 @@
 package diff
 
 import (
+	"math/rand/v2"
 	"slices"
+	"strconv"
 	"testing"
-	"unicode/utf8"
 )
 
 func TestLines(t *testing.T) {
@@ -60,32 +61,69 @@ func TestLines(t *testing.T) {
 	}
 }
 
-func TestSymbol(t *testing.T) {
+// Lines finds a shortest diff: the hunks turn a into b, and change no more lines
+// than the longest common subsequence leaves.
+func TestLinesIsMinimal(t *testing.T) {
 	t.Parallel()
-	tests := []struct {
-		name string
-		n    int
-		want rune
-	}{
-		{"first line", 0, 0},
-		{"last rune before surrogates", 0xd7ff, 0xd7ff},
-		{"first rune after surrogates", 0xd800, 0xe000},
-		{"before replacement char", 0xfffc - 0x800, 0xfffc},
-		{"skips replacement char", 0xfffd - 0x800, 0xfffe},
-		{"past surrogates and replacement", 0xffff, 0x10800},
-		{"last valid symbol", utf8.MaxRune - 0x800 - 1, utf8.MaxRune},
-		{"past max rune clamps", utf8.MaxRune - 0x800, utf8.RuneError},
+	rng := rand.New(rand.NewPCG(1, 2))
+	text := func() []string {
+		out := make([]string, rng.IntN(12))
+		for i := range out {
+			out[i] = string(rune('a' + rng.IntN(4)))
+		}
+		return out
 	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			got := symbol(tc.n)
-			if got != tc.want {
-				t.Errorf("symbol(%#x) = %#x, want %#x", tc.n, got, tc.want)
+	for range 2000 {
+		a, b := text(), text()
+		hunks := Lines(a, b)
+		var got []string
+		changed, at := 0, 0
+		for _, h := range hunks {
+			got = append(got, a[at:h.OldStart]...)
+			got = append(got, b[h.NewStart:h.NewStart+h.NewLines]...)
+			at = h.OldStart + h.OldLines
+			changed += h.OldLines + h.NewLines
+		}
+		got = append(got, a[at:]...)
+		if !slices.Equal(got, b) {
+			t.Fatalf("Lines(%q, %q) = %v does not turn a into b", a, b, hunks)
+		}
+		if want := len(a) + len(b) - 2*lcs(a, b); changed != want {
+			t.Fatalf("Lines(%q, %q) = %v changes %d lines, want %d", a, b, hunks, changed, want)
+		}
+	}
+}
+
+// lcs is the length of a longest common subsequence of a and b.
+func lcs(a, b []string) int {
+	dp := make([][]int, len(a)+1)
+	for i := range dp {
+		dp[i] = make([]int, len(b)+1)
+	}
+	for i := len(a) - 1; i >= 0; i-- {
+		for j := len(b) - 1; j >= 0; j-- {
+			if a[i] == b[j] {
+				dp[i][j] = dp[i+1][j+1] + 1
+			} else {
+				dp[i][j] = max(dp[i+1][j], dp[i][j+1])
 			}
-			if !utf8.ValidRune(got) {
-				t.Errorf("symbol(%#x) = %#x is not a valid rune", tc.n, got)
-			}
-		})
+		}
+	}
+	return dp[0][0]
+}
+
+// Lines past the first 1.1 million distinct ones are compared as well.
+func TestLinesManyDistinctLines(t *testing.T) {
+	t.Parallel()
+	const n = 1_200_000
+	a := make([]string, n)
+	for i := range a {
+		a[i] = strconv.Itoa(i)
+	}
+	b := slices.Clone(a)
+	b[n-10] = "changed"
+	want := []Hunk{{Kind: Change, OldStart: n - 10, OldLines: 1, NewStart: n - 10, NewLines: 1}}
+	if got := Lines(a, b); !slices.Equal(got, want) {
+		t.Fatalf("Lines = %v, want %v", got, want)
 	}
 }

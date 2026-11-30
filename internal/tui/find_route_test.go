@@ -49,7 +49,7 @@ func (f *searchFake) FindMatches(q search.Query) ([]search.Match, error) {
 // returns the inserted text.
 func (f *searchFake) ReplaceMatch(q search.Query, repl string, m search.Match) (string, error) {
 	b := buffer.New(strings.Join(f.doc.lines, "\n"))
-	text, err := search.Replace(b, q, repl, m)
+	text, err := search.ReplaceAt(b, q, repl, m)
 	if err != nil {
 		return "", err
 	}

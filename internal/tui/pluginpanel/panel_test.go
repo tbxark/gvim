@@ -407,3 +407,38 @@ func TestPageSurfaceIsReusedWithoutLeftovers(t *testing.T) {
 		t.Fatalf("after a resize rows = %q, kept surface %v", rows, p.scratch == kept)
 	}
 }
+
+// TestPageKeysUseTheFocusedListsHeight checks PageDown moves a list by its own window: a
+// list painted after it, with another height, does not change the step.
+func TestPageKeysUseTheFocusedListsHeight(t *testing.T) {
+	many := func(n int) []pluginapi.WidgetItem {
+		out := make([]pluginapi.WidgetItem, n)
+		for i := range out {
+			out[i] = pluginapi.WidgetItem{Text: "item"}
+		}
+		return out
+	}
+	tests := []struct {
+		name  string
+		focus string
+		want  int
+	}{
+		{"short list painted first", "short", 3},
+		{"tall list painted last", "tall", 8},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			root := pluginapi.Widget{Kind: pluginapi.WidgetCol, Children: []pluginapi.Widget{
+				{Kind: pluginapi.WidgetList, Key: "short", VisibleRows: 3, Items: many(20)},
+				{Kind: pluginapi.WidgetList, Key: "tall", VisibleRows: 8, Items: many(20)},
+			}}
+			p := New(panel(root, tt.focus), Options{})
+			p.SetFocused(true)
+			draw(p, 30, 20)
+			res := p.HandleKey(Key{Name: "pagedown"})
+			if len(res.Events) != 1 || res.Events[0].Index != tt.want {
+				t.Fatalf("PageDown events = %+v, want a select of index %d", res.Events, tt.want)
+			}
+		})
+	}
+}

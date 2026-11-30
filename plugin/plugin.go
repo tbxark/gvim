@@ -184,11 +184,10 @@ type plugin struct {
 	susp       *suspendTable
 	fnSeq      int
 
-	files    map[string]*Compiled
-	main     string
-	loaded   map[string]lua.LValue
-	loading  map[string]bool
-	reqDepth int
+	files   map[string]*Compiled
+	main    string
+	loaded  map[string]lua.LValue
+	loading map[string]*task // modules being loaded, by the task that runs the loader
 
 	kinds   map[string]*handleKind
 	handles map[idHandle]*lua.LUserData
@@ -373,7 +372,7 @@ func (r *Runtime) LoadPlugin(s Source) error {
 		status: statusLoading, main: main, files: s.Compiled,
 		roots: map[*lua.LState]*task{}, tasks: map[*task]struct{}{},
 		commands: map[string]*command{}, subs: map[string][]*subscription{},
-		loaded: map[string]lua.LValue{}, loading: map[string]bool{},
+		loaded: map[string]lua.LValue{}, loading: map[string]*task{},
 		kinds: map[string]*handleKind{}, handles: map[idHandle]*lua.LUserData{},
 		areas: map[string]*lua.LTable{}, mk: map[string]lua.LValue{}, mkv: map[string]lua.LValue{},
 		feature: map[string]bool{},
@@ -517,7 +516,7 @@ func (r *Runtime) unload(p *plugin, o unloadOptions) {
 	}
 	p.gvim, p.pre, p.tag = nil, nil, nil
 	p.kinds, p.areas, p.mk, p.mkv = map[string]*handleKind{}, map[string]*lua.LTable{}, map[string]lua.LValue{}, map[string]lua.LValue{}
-	p.loaded, p.loading, p.files = map[string]lua.LValue{}, map[string]bool{}, nil
+	p.loaded, p.loading, p.files = map[string]lua.LValue{}, map[string]*task{}, nil
 
 	if o.final == "" {
 		r.forget(p)

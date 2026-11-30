@@ -41,7 +41,7 @@ operation that you called (an edit, a big read, a search) is not charged to the 
   call.
 * **Strikes**: a timeout, a Go panic or a heap-guard cancel is a strike; three within 60 seconds suspend
   the plugin (`suspended` in the manager; its commands still run, its events, timers and key layers
-  stop). Ordinary Lua errors are not strikes.
+  stop, and the tasks it has running or parked are cancelled). Ordinary Lua errors are not strikes.
 * **Heap guard**: the heap is read when a slice begins and sampled every millisecond once the slice has
   run for 2 ms; if the allocated objects grew by more than 128 MiB, a forced collection confirms that the
   *live* heap grew by that much, and the slice is cancelled (at once, without waiting for the collection,
@@ -52,11 +52,12 @@ operation that you called (an edit, a big read, a search) is not charged to the 
 * **Timer pace**: a plugin that loops on `gvim.timer.sleep(0)` (or `after`/`every` with a delay under 10 ms),
   or whose timer callbacks keep the editor busy (400 ms of every second), never trips a slice budget but
   can burn a core. gvim counts the arms of a second and the busy time of every task slice of the plugin
-  (timers, sleeps, commands and events alike). Two hot seconds in a row throttle the plugin: its timers and
-  sleeps wait at least 100 ms (or four times its longest callback), a warning goes to the log and the
-  status row **once**, and the loop goes on at a pace the editor can afford. While it is throttled only the
-  busy time counts: a second with 150 ms or more of task time is hot, and five hot seconds in a row give a
-  strike (three suspend the plugin, as for any runaway). A loop that waits out the floor between its turns
+  (timers, sleeps, commands and events alike; only the first slice of a command, the call the user made,
+  is not counted). Two hot seconds in a row throttle the plugin: its timers and sleeps wait at least
+  100 ms (or four times its longest callback), a warning goes to the log and the status row **once**, and
+  the loop goes on at a pace the editor can afford. While it is throttled only the busy time counts: a
+  second with 150 ms or more of task time is hot, and five hot seconds in a row give a strike (three
+  suspend the plugin, as for any runaway). A loop that waits out the floor between its turns
   is calm, so a bare `sleep(0)` spin is throttled and warned, but not struck; a callback that keeps the core
   busy through the floor is struck. Three calm seconds lift the throttle. A plugin that waits for real
   intervals is never affected, and a cooperative job that does a little work between its turns is only
@@ -252,9 +253,9 @@ plugin system will fix without a new stage.
 
 * **No plugin config reload.** gvim reads `config.json` at startup; the editable Settings page
   and the **Reload Configuration** command (`docs/settings.md`) apply its editor-side values live, but a
-  changed `plugins.<name>.settings` or `enabled` still needs a restart (`Runtime.UpdateSettings`
-  exists for a future reload but has no caller), and opening another project does not reload its
-  project config either (the project file and the workspace-trust decision apply at the next start).
+  changed `plugins.<name>.settings` or `enabled` still needs a restart, and opening another project does
+  not reload its project config either (the project file and the workspace-trust decision apply at the
+  next start).
 * **Key sequences work only inside modes.** The editor resolves single keys in the normal context, so
   `keymap.set("g g", ...)` without a `mode` is `invalid`, and a sequence in a command's `keys` is dropped
   with a warning notice when the keymap is rebuilt.

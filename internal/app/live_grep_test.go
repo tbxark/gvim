@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -254,12 +255,12 @@ func TestLiveGrepIgnoredScope(t *testing.T) {
 		}
 	}
 	// The second search reuses the cached listing.
-	list := g.ignoredFiles(dir)
+	list := g.ignoredFiles(t.Context(), dir)
 	req.Text = "hidden"
 	if _, err := g.Search(req); err != nil {
 		t.Fatal(err)
 	}
-	if len(g.ignoredFiles(dir)) != len(list) {
+	if len(g.ignoredFiles(t.Context(), dir)) != len(list) {
 		t.Fatal("the ignored listing was walked again")
 	}
 }
@@ -366,15 +367,15 @@ func TestLiveGrepIgnoredListingExpires(t *testing.T) {
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{"a.txt": "x\n"})
 	g := &liveGrep{}
-	if got := g.ignoredFiles(dir); len(got) != 1 {
+	if got := g.ignoredFiles(t.Context(), dir); len(got) != 1 {
 		t.Fatalf("first listing = %v", got)
 	}
 	writeTree(t, dir, map[string]string{"b.txt": "x\n"})
-	if got := g.ignoredFiles(dir); len(got) != 1 {
+	if got := g.ignoredFiles(t.Context(), dir); len(got) != 1 {
 		t.Fatalf("a fresh cache was walked again: %v", got)
 	}
 	g.walkAt = g.walkAt.Add(-2 * ignoredWalkTTL)
-	if got := g.ignoredFiles(dir); len(got) != 2 {
+	if got := g.ignoredFiles(t.Context(), dir); len(got) != 2 {
 		t.Fatalf("an expired cache was reused: %v", got)
 	}
 }
@@ -501,7 +502,7 @@ func TestLiveGrepFilterChangeDoesNotWaitForAWalk(t *testing.T) {
 	g := &liveGrep{}
 	root := t.TempDir()
 	walked := make(chan []string, 1)
-	go func() { walked <- g.ignoredFiles(root) }()
+	go func() { walked <- g.ignoredFiles(t.Context(), root) }()
 	<-entered
 
 	changed := make(chan struct{})
@@ -519,13 +520,75 @@ func TestLiveGrepFilterChangeDoesNotWaitForAWalk(t *testing.T) {
 		t.Fatalf("the raced walk returned %v, want [a.txt]", got)
 	}
 	// The raced walk used the old filters, so it is not cached: the next search walks again.
-	_ = g.ignoredFiles(root)
+	_ = g.ignoredFiles(t.Context(), root)
 	if got := walks.Load(); got != 2 {
 		t.Fatalf("%d walks, want 2 (the raced one is not cached)", got)
 	}
 	// The walk under the current filters is cached.
-	_ = g.ignoredFiles(root)
+	_ = g.ignoredFiles(t.Context(), root)
 	if got := walks.Load(); got != 2 {
 		t.Fatalf("%d walks, want the second one cached", got)
 	}
+}
+
+// TestLiveGrepSearchContextStopsOnCancel checks the local Live Grep is a
+// palette.ContextGrepper: canceling the palette's context stops the ignored-scope walk and
+// the file search, and the partial result is reported as canceled, not as no matches.
+func TestLiveGrepSearchContextStopsOnCancel(t *testing.T) {
+	var _ palette.ContextGrepper = (*liveGrep)(nil)
+	t.Run("walk", func(t *testing.T) {
+		prev := enumerateAll
+		t.Cleanup(func() { enumerateAll = prev })
+		entered := make(chan struct{}, 1)
+		enumerateAll = func(ctx context.Context, _ string, _ finder.Options, _ func(string) bool) error {
+			entered <- struct{}{}
+			<-ctx.Done() // a huge tree: only cancellation ends the walk
+			return ctx.Err()
+		}
+		g := &liveGrep{}
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan error, 1)
+		go func() {
+			_, err := g.SearchContext(ctx, palette.GrepRequest{
+				Root: t.TempDir(), Text: "needle", Limit: 10,
+				Sources: palette.GrepSources{Ignored: true},
+			})
+			done <- err
+		}()
+		<-entered
+		cancel()
+		select {
+		case err := <-done:
+			if !errors.Is(err, context.Canceled) {
+				t.Fatalf("err = %v, want context.Canceled", err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("the walk ignored the canceled context")
+		}
+		g.mu.Lock()
+		cached := g.walkList
+		g.mu.Unlock()
+		if cached != nil {
+			t.Fatalf("the canceled walk was cached: %v", cached)
+		}
+	})
+	t.Run("files", func(t *testing.T) {
+		dir := t.TempDir()
+		tree := map[string]string{}
+		var files []string
+		for i := range 32 {
+			rel := fmt.Sprintf("f%02d.txt", i)
+			tree[rel] = "needle\n"
+			files = append(files, rel)
+		}
+		writeTree(t, dir, tree)
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		req := fileReq(dir, files, "needle")
+		req.Limit = 100
+		res, err := (&liveGrep{}).SearchContext(ctx, req)
+		if !errors.Is(err, context.Canceled) || len(res.Hits) != 0 {
+			t.Fatalf("canceled search = %d hits, %v; want 0, context.Canceled", len(res.Hits), err)
+		}
+	})
 }

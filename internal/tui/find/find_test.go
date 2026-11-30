@@ -51,7 +51,7 @@ func (f *fakeEditor) Place(p buffer.Pos) {
 }
 
 func (f *fakeEditor) Replace(q search.Query, repl string, m search.Match) (string, error) {
-	return search.Replace(f.buf, q, repl, m)
+	return search.ReplaceAt(f.buf, q, repl, m)
 }
 
 func (f *fakeEditor) ReplaceAll(q search.Query, repl string) (int, error) {

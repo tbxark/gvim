@@ -38,11 +38,11 @@ func TestParseQueryTable(t *testing.T) {
 func TestSearchIgnoresNonCommandQueries(t *testing.T) {
 	entries := Commands(nil)
 	for _, q := range []string{"", "save", " >save", ":3", "#save"} {
-		if got := Search(entries, q); got != nil {
+		if got := Search(entries, q, DefaultState(), nil); got != nil {
 			t.Errorf("Search(%q) returned %d entries, want nil", q, len(got))
 		}
 	}
-	if got := Search(entries, ">save"); len(got) == 0 {
+	if got := Search(entries, ">save", DefaultState(), nil); len(got) == 0 {
 		t.Fatal("Search(\">save\") returned no commands")
 	}
 }

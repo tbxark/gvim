@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"syscall"
 	"testing"
+
+	"github.com/tbxark/gvim/internal/pluginhost"
 )
 
 func TestPreviewAndSearchSkipFIFOWithoutBlocking(t *testing.T) {
@@ -31,11 +33,11 @@ func TestPreviewAndSearchSkipFIFOWithoutBlocking(t *testing.T) {
 		if _, _, _, err := p.ReadWindow(context.Background(), link, 1, 64); err == nil {
 			t.Error("ReadWindow accepted a symlink to FIFO")
 		}
-		if _, reason := readSearchableFile(fifo, 0); reason != "unreadable file" {
-			t.Errorf("readSearchableFile(fifo) = %q, want unreadable file", reason)
+		if _, reason := pluginhost.ReadSearchable(fifo, 0); reason != "unreadable file" {
+			t.Errorf("ReadSearchable(fifo) = %q, want unreadable file", reason)
 		}
-		if _, reason := readSearchableFile(link, 0); reason != "unreadable file" {
-			t.Errorf("readSearchableFile(symlink->fifo) = %q, want unreadable file", reason)
+		if _, reason := pluginhost.ReadSearchable(link, 0); reason != "unreadable file" {
+			t.Errorf("ReadSearchable(symlink->fifo) = %q, want unreadable file", reason)
 		}
 	}()
 	<-done

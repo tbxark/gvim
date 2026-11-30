@@ -33,9 +33,10 @@ func (sp hugeSpan) text(s *buffer.Snapshot, i, runes, lo, hi int) (first, end in
 // whole line. Line/text anchors (^, \A when first > 0; $, \z when end < runes) are disabled so
 // artificial window edges never produce false anchor matches. A match that starts in another
 // window is left to that window, so no match is returned twice.
-func hugeMatches(i, first, end, runes int, text string, re *regexp.Regexp, q Query, lo, hi int) []Match {
+func hugeMatches(i, first, end, runes int, text string, masks *anchorMasks, q Query, lo, hi int) []Match {
+	re := masks.re
 	if q.Regex {
-		re = maskAnchors(re, first > 0, end < runes)
+		re = masks.get(first > 0, end < runes)
 	}
 	d := newWindow(i, text)
 	cur := newOffsetPos(d.text, buffer.Pos{Line: d.first})
@@ -52,6 +53,38 @@ func hugeMatches(i, first, end, runes int, text string, re *regexp.Regexp, q Que
 	return out
 }
 
+// anchorMasks holds re, the pattern of a search, and the variants of it that
+// hugeMatches searches the windows of a huge line with, made once per search: a
+// line is searched in windows of 64 Ki runes, and compiling a variant for each
+// window would cost more than the search of the window.
+type anchorMasks struct {
+	re *regexp.Regexp
+	// masked is maskAnchors of re with the start anchors masked (index 0), the end
+	// anchors (1) or both (2), or nil when not made yet.
+	masked [3]*regexp.Regexp
+}
+
+// get returns maskAnchors(re, stripStart, stripEnd), making it on the first call.
+func (a *anchorMasks) get(stripStart, stripEnd bool) *regexp.Regexp {
+	k := 0
+	if stripStart {
+		k |= 1
+	}
+	if stripEnd {
+		k |= 2
+	}
+	if k == 0 {
+		return a.re
+	}
+	if a.masked[k-1] == nil {
+		a.masked[k-1] = maskAnchors(a.re, stripStart, stripEnd)
+	}
+	return a.masked[k-1]
+}
+
+// maskAnchors returns re with the start anchors (^, \A) made never to match when
+// stripStart is set, and the end anchors ($, \z) when stripEnd is set, or re itself
+// when it has none of them.
 func maskAnchors(re *regexp.Regexp, stripStart, stripEnd bool) *regexp.Regexp {
 	if !stripStart && !stripEnd {
 		return re
@@ -122,7 +155,7 @@ func (n *nextSearch) forwardHuge(line, runes int, p phase) (Match, bool, bool, e
 		if err := n.account(text); err != nil {
 			return Match{}, false, false, err
 		}
-		for _, m := range hugeMatches(line, first, end, runes, text, n.re, n.q, col, hi) {
+		for _, m := range hugeMatches(line, first, end, runes, text, &n.masks, n.q, col, hi) {
 			if m.Start.Less(n.from) != p.wrapped {
 				if p.wrapped {
 					// Every later match starts at or after from too.
@@ -162,7 +195,7 @@ func (n *nextSearch) backwardHuge(line, runes int, p phase, colHi int) (Match, b
 		if err := n.account(text); err != nil {
 			return Match{}, false, false, err
 		}
-		ms := hugeMatches(line, first, end, runes, text, n.re, n.q, lo, hi)
+		ms := hugeMatches(line, first, end, runes, text, &n.masks, n.q, lo, hi)
 		for _, m := range slices.Backward(ms) {
 			if m.Start.Less(n.from) == p.wrapped {
 				if p.wrapped {

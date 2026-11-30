@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/tbxark/gvim/document"
+	expanel "github.com/tbxark/gvim/internal/tui/explorer"
 	"github.com/tbxark/gvim/theme"
 )
 
@@ -17,6 +18,8 @@ type remoteStartupEditor struct {
 	loadErr   error
 	loads     int
 	opened    *document.Document
+	previewed *document.Document // the document OpenLoadedPreview opened
+	syncOpens int                // OpenFile and OpenPreview calls, which would read on the update loop
 	line, col int
 }
 
@@ -36,11 +39,15 @@ func (e *remoteStartupEditor) LoadFunc(path string) func() (*document.Document, 
 
 func (e *remoteStartupEditor) OpenLoaded(d *document.Document) { e.opened = d }
 
-func (e *remoteStartupEditor) IsLargePath(string) bool { return true }
+func (e *remoteStartupEditor) OpenLoadedPreview(d *document.Document) { e.previewed = d }
 
-func (e *remoteStartupEditor) OpenFile(string) error { return nil }
+func (e *remoteStartupEditor) IsLargePath(string) bool { return false }
 
-func (e *remoteStartupEditor) OpenPreview(string) error { return nil }
+func (e *remoteStartupEditor) NeedsAsyncLoad(string) bool { return true }
+
+func (e *remoteStartupEditor) OpenFile(string) error { e.syncOpens++; return nil }
+
+func (e *remoteStartupEditor) OpenPreview(string) error { e.syncOpens++; return nil }
 
 func (e *remoteStartupEditor) GotoLine(line, col int) error {
 	e.line, e.col = line, col
@@ -137,5 +144,37 @@ func TestStartupOpenRetriesAfterReconnect(t *testing.T) {
 	}
 	if e.opened != opened || e.loads != loads {
 		t.Fatal("a later reconnect re-ran the startup open")
+	}
+}
+
+// TestRemotePreviewReadsInACommand is the regression test for an explorer click on a file
+// of a remote workspace: the remote check made every file look large, so the preview said
+// "Large file: open it to load". The preview is read in a command and opened in the
+// preview tab, and the explorer keeps the focus.
+func TestRemotePreviewReadsInACommand(t *testing.T) {
+	e := newRemoteStartupEditor()
+	m := New(Deps{Editor: e, Theme: theme.Theme{}, Clock: testClock, Keys: fakeKeymap{}})
+	m.explorerFocus = true
+	_, cmd := m.Update(expanel.OpenFileMsg{Path: "/remote/b.txt", Preview: true})
+	if cmd == nil || e.syncOpens != 0 {
+		t.Fatalf("cmd = %v, sync opens = %d: want the read in a command", cmd != nil, e.syncOpens)
+	}
+	drain(t, m, cmd)
+	if e.previewed == nil || e.previewed.Path != "/remote/b.txt" || e.opened != nil {
+		t.Fatalf("previewed = %v, opened = %v: want the file in the preview tab", e.previewed, e.opened)
+	}
+	if !m.explorerFocus {
+		t.Fatal("the preview took the focus from the explorer")
+	}
+}
+
+// TestRemoteCompareAsksToOpenFirst checks Compare Files with a remote file that is not
+// open: it is not called too large, and nothing is read on the update loop.
+func TestRemoteCompareAsksToOpenFirst(t *testing.T) {
+	e := newRemoteStartupEditor()
+	m := New(Deps{Editor: e, Theme: theme.Theme{}, Clock: testClock, Keys: fakeKeymap{}})
+	m.compareFiles("/remote/x.txt", "/remote/y.txt")
+	if m.notice != "Compare: open x.txt first" || e.syncOpens != 0 {
+		t.Fatalf("notice = %q, sync opens = %d; want the open-first notice and no read", m.notice, e.syncOpens)
 	}
 }

@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/tbxark/gvim/internal/tui/icons"
 	"github.com/tbxark/gvim/internal/tui/style"
 	"github.com/tbxark/gvim/internal/tui/tabstrip"
+	"github.com/tbxark/gvim/theme"
 )
 
 func TestStripLabelMarksModifiedAndPreview(t *testing.T) {
@@ -421,5 +423,56 @@ func TestRevealedFirstDoesNotScrollWhenTheTabIsVisible(t *testing.T) {
 	}
 	if got := frame.RevealedFirst(tabs, 0, 60, 3, 1); got != 1 {
 		t.Fatalf("frame.RevealedFirst(first 3, tab 1) = %d, want 1", got)
+	}
+}
+
+// countingTabsEditor is a fake editor with many tabs that counts the tab lists it builds,
+// and reports the active index and the tab count the way the app adapter does.
+type countingTabsEditor struct {
+	*fakeEditor
+	tabsCalls int
+}
+
+func (e *countingTabsEditor) Tabs() []TabInfo  { e.tabsCalls++; return e.fakeEditor.Tabs() }
+func (e *countingTabsEditor) ActiveIndex() int { return 0 }
+func (e *countingTabsEditor) TabCount() int    { return len(e.tabs) }
+
+// TestTabListBuiltOncePerPass is the regression test for the strip and the open-file scan
+// rebuilding the whole tab list once per tab, to learn the active index: with many tabs that
+// was quadratic work on every key.
+func TestTabListBuiltOncePerPass(t *testing.T) {
+	f := newFakeEditor("x")
+	f.tabs = nil
+	for i := range 50 {
+		f.tabs = append(f.tabs, TabInfo{Name: "f" + strconv.Itoa(i), Path: "/w/f" + strconv.Itoa(i), Active: i == 0})
+		f.tabDocs = append(f.tabDocs, &fakeDoc{lines: []string{"x"}})
+	}
+	e := &countingTabsEditor{fakeEditor: f}
+	m := New(Deps{Editor: e, Keys: testKeys(), Theme: theme.Theme{}, Clock: testClock})
+	cases := []struct {
+		name string
+		run  func()
+	}{
+		{"stripTabs", func() { m.stripTabs() }},
+		{"openTabFiles", func() { m.openTabFiles() }},
+	}
+	for _, c := range cases {
+		e.tabsCalls = 0
+		c.run()
+		if e.tabsCalls != 1 {
+			t.Errorf("%s built the tab list %d times, want 1", c.name, e.tabsCalls)
+		}
+	}
+}
+
+// TestStripTabsKeepsTheEditorsReadOnlyMark checks the strip takes the read-only mark from
+// the tab list the editor gives.
+func TestStripTabsKeepsTheEditorsReadOnlyMark(t *testing.T) {
+	f := newFakeEditor("x")
+	f.tabs = []TabInfo{{Name: "a.txt", Active: true}, {Name: "b.txt", ReadOnly: true}}
+	m := New(Deps{Editor: f, Keys: testKeys(), Theme: theme.Theme{}, Clock: testClock})
+	tabs := m.stripTabs()
+	if len(tabs) != 2 || tabs[0].ReadOnly || !tabs[1].ReadOnly {
+		t.Fatalf("strip tabs = %+v, want only b.txt read-only", tabs)
 	}
 }

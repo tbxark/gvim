@@ -37,7 +37,7 @@ func TestPluginCommandRows(t *testing.T) {
 			if idx != want {
 				t.Fatalf("%s is row %d, want %d (after the generated rows)", tt.action, idx, want)
 			}
-			got := Search(entries, tt.query)
+			got := Search(entries, tt.query, DefaultState(), nil)
 			if len(got) == 0 || got[0].Action != tt.action || got[0].Disabled {
 				t.Fatalf("query %q: first = %+v", tt.query, got)
 			}

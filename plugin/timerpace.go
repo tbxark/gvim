@@ -14,7 +14,8 @@ import (
 //
 //   - fast arms: timers and sleeps asked for with a delay below minEveryMS (a timer of zero is
 //     a yield to the event loop, and gvim.timer.every refuses anything below it);
-//   - busy time: the wall time the plugin's timer callbacks ran.
+//   - busy time: the wall time the plugin's task slices ran (timers, sleeps, events and
+//     resumed commands; not the first slice of a command, which the user started).
 //
 // Two hot windows in a row throttle the plugin: its timers and sleeps wait at least the
 // throttle floor, a warning goes to the log and the status row once, and the plugin keeps
@@ -112,7 +113,7 @@ func (p *plugin) paceArm(d time.Duration) time.Duration {
 	return d
 }
 
-// paceRan is called when a timer callback of p finished after elapsed.
+// paceRan is called when a task slice of p finished after elapsed.
 func (p *plugin) paceRan(elapsed time.Duration) {
 	tp := &p.pace
 	throttle, strike := tp.roll(p.r.now())

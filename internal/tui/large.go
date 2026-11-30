@@ -65,9 +65,18 @@ type fullLoader interface {
 }
 
 // pathClassifier is the optional editor view that says whether a path would open in large
-// file mode, from a stat. With gotoEditor it lets the root read such a file in a command.
+// file mode, from a stat, and whether its open must read the file off the update loop (a
+// large file, or any file of a remote workspace). With gotoEditor it lets the root read
+// such a file in a command.
 type pathClassifier interface {
 	IsLargePath(path string) bool
+	NeedsAsyncLoad(path string) bool
+}
+
+// previewLoader is the optional editor part that opens a document read in a command in the
+// preview tab, for the preview of a file whose read cannot run on the update loop.
+type previewLoader interface {
+	OpenLoadedPreview(d *document.Document)
 }
 
 // ctxSaver is the part of the editor's save that a command can stop. The write of a
@@ -96,13 +105,18 @@ type (
 		doc *document.Document
 		err error
 	}
-	// openLoadedMsg is a large file that a command read to open in a tab; line and
-	// col, when line is set, are where the caret goes.
+	// openLoadedMsg is a large or remote file that a command read to open in a tab; line
+	// and col, when line is set, are where the caret goes. preview opens it in the preview
+	// tab. seq is the request's number from Model.openSeq, and focus where keyboard focus
+	// was when it was made.
 	openLoadedMsg struct {
 		doc       *document.Document
 		err       error
 		path      string
 		line, col int
+		preview   bool
+		seq       uint64
+		focus     focusStage
 	}
 	// quitWaitMsg ends the wait of a quit for the saves it cancelled.
 	quitWaitMsg struct{}
@@ -733,8 +747,9 @@ func (m *Model) clearSaving() {
 
 // openFileCmd opens path in a permanent tab, or a preview, and moves the caret to line and
 // col when line is set. A large file is read in the returned command: the read samples
-// its head, indexes the start and lists its directory, which Update must not wait for.
-// Any other file is opened at once.
+// its head, indexes the start and lists its directory, which Update must not wait for. A
+// file of a remote workspace is read there too, a preview included; a large file is not
+// previewed. Any other file is opened at once.
 func (m *Model) openFileCmd(path string, preview bool, line, col int) tea.Cmd {
 	cmd, _ := m.openFileCmdErr(path, preview, line, col)
 	return cmd
@@ -745,14 +760,16 @@ func (m *Model) openFileCmd(path string, preview bool, line, col int) tea.Cmd {
 func (m *Model) openFileCmdErr(path string, preview bool, line, col int) (tea.Cmd, error) {
 	ge, ok := m.ed.(gotoEditor)
 	pc, isPC := m.ed.(pathClassifier)
-	if !ok || !isPC || preview || !pc.IsLargePath(path) {
+	if !ok || !isPC || !pc.NeedsAsyncLoad(path) || (preview && pc.IsLargePath(path)) {
 		return nil, m.openAtErr(path, preview, line, col)
 	}
 	m.notice = "Opening " + filepath.Base(path) + "..."
+	m.openSeq++
+	seq, focus := m.openSeq, m.stage()
 	load := ge.LoadFunc(path)
 	return func() tea.Msg {
 		doc, err := load()
-		return openLoadedMsg{doc: doc, err: err, path: path, line: line, col: col}
+		return openLoadedMsg{doc: doc, err: err, path: path, line: line, col: col, preview: preview, seq: seq, focus: focus}
 	}, nil
 }
 
@@ -768,8 +785,11 @@ func (m *Model) startupOpenCmd() tea.Cmd {
 	return cmd
 }
 
-// openLoaded opens the large file that openFileCmd read. A file that is not UTF-8 asks
-// whether to load it whole, and any other failure is the notice.
+// openLoaded opens the file that openFileCmd read. A file that is not UTF-8 asks whether
+// to load it whole, and any other failure is the notice. Reads end in any order: only the
+// newest request's file becomes the active tab, an older one opens behind it, and the
+// editor takes keyboard focus only when the focus is still where the request left it and
+// the file is not a preview (the explorer keeps the focus for its preview).
 func (m *Model) openLoaded(msg openLoadedMsg) {
 	ge, ok := m.ed.(gotoEditor)
 	if !ok {
@@ -787,12 +807,27 @@ func (m *Model) openLoaded(msg openLoadedMsg) {
 		m.startupPending = false
 	}
 	m.notice = ""
-	ge.OpenLoaded(msg.doc)
+	prev := m.activeTab()
+	if pl, ok := m.ed.(previewLoader); ok && msg.preview {
+		pl.OpenLoadedPreview(msg.doc)
+	} else {
+		ge.OpenLoaded(msg.doc)
+	}
 	m.syncViewport()
 	if msg.line > 0 {
 		if err := ge.GotoLine(msg.line, msg.col); err != nil {
 			m.notice = err.Error()
 		}
 	}
-	m.focusEditor()
+	if msg.seq != m.openSeq {
+		// A newer open is still reading or has already opened: the tab that was active
+		// stays active.
+		if prev >= 0 && prev < m.tabCount() {
+			m.activateTab(prev)
+		}
+		return
+	}
+	if !msg.preview && m.stage() == msg.focus {
+		m.focusEditor()
+	}
 }

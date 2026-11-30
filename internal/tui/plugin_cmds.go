@@ -60,6 +60,8 @@ var reentrantActions = map[string]bool{
 
 // uiActions are the actions uiAction handles itself, which the palette table does not
 // all list. Host.Actions reports them with the editor's actions and the palette's.
+// TestKnownActionsCoverTheRootDispatch checks that every name the dispatch handles is
+// in KnownActions, so a name added to the dispatch must be added here or to the palette.
 var uiActions = []string{
 	"toggle_file_explorer", "focus_file_explorer", "focus_editor", "new", "menu_activate", "menu_open",
 	"reload_config", "edit_theme", "inspect_theme_at_cursor",
@@ -72,7 +74,15 @@ var uiActions = []string{
 	"save_all", "quit", "split_horizontal", "split_vertical", "next_split", "prev_split", "close_split",
 	"next_pane", "prev_pane", "next_window", "prev_window", "increase_split_size", "decrease_split_size",
 	"toggle_maximize_split", "switch_to_previous_tab", "compare_next_difference", "compare_prev_difference",
-	"compare_switch_side",
+	"compare_switch_side", "compare_copy_change", "compare_take_change", "compare_close",
+	"completion_accept", "completion_dismiss", "popup_focus", "lsp_peek_definition",
+	"lsp_enable_language", "lsp_disable_language", "lsp_disable_language_target",
+	"detach", "detach_daemon", "open_folder", "update_fresh", "open_update_log",
+	"review_diff_mode_refresh", "review_diff_mode_change_base",
+	"search_replace_next_match", "search_replace_prev_match", "switch_keybinding_map",
+	"terminal_paste", "tour_next", "tour_prev",
+	"workspace_switch", "workspace_next", "workspace_new", "workspace_close", "workspace_rename",
+	"workspace_extract_tab", "workspace_extract_tab_to", "workspace_extract_terminal_to", "workspace_extract_tabs",
 }
 
 // reentrantAction reports whether Host.Do must defer the action.

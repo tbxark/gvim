@@ -411,19 +411,23 @@ func TestConfigExplorerSettingsReachTree(t *testing.T) {
 	}
 }
 
-func TestBuildModelRejectsBrokenConfigOverrides(t *testing.T) {
-	// Only a theme that does not exist stops startup now. A bad keymap name and bad
-	// keybindings are warnings (TestBuildModelWarnsOfBrokenKeybindings).
+// TestBuildModelWarnsOfUnknownConfigTheme: a config theme that does not exist is a
+// warning naming the config file, and the editor starts with the default theme, as for a
+// bad keymap name (an unknown --theme flag stays an error, TestBuildModelUnknownKeymapAndTheme).
+func TestBuildModelWarnsOfUnknownConfigTheme(t *testing.T) {
 	opts := projectRoot(t, `{"theme": "neon"}`)
-	_, err := buildCaptured(t, opts)
-	if err == nil {
-		t.Fatal("buildModel() returned no error")
+	got, err := buildCaptured(t, opts)
+	if err != nil {
+		t.Fatalf("buildModel() error = %v, want startup to go on", err)
 	}
-	if !strings.Contains(err.Error(), `unknown theme "neon"`) {
-		t.Fatalf("error = %v, want the unknown theme", err)
+	if got.deps.ThemeRef != config.DefaultTheme {
+		t.Errorf("theme = %q, want the default %q", got.deps.ThemeRef, config.DefaultTheme)
 	}
-	if projFile := filepath.Join(opts.Root, ".gvim", "config.json"); !strings.Contains(err.Error(), projFile) {
-		t.Fatalf("error = %v, want it to name %s", err, projFile)
+	if !strings.Contains(got.deps.Notice, `unknown theme "neon"`) {
+		t.Errorf("notice = %q, want the unknown theme", got.deps.Notice)
+	}
+	if projFile := filepath.Join(opts.Root, ".gvim", "config.json"); !strings.Contains(got.deps.Notice, projFile) {
+		t.Errorf("notice = %q, want it to name %s", got.deps.Notice, projFile)
 	}
 }
 

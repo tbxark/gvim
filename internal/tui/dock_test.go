@@ -104,6 +104,8 @@ func (f *fakeTerm) Resize(cols, rows int) error {
 }
 
 func (f *fakeTerm) Screen() terminal.Screen  { return f.screen }
+func (f *fakeTerm) Cursor() terminal.Cursor  { return f.screen.Cursor }
+func (f *fakeTerm) Size() (cols, rows int)   { return f.screen.Cols, f.screen.Rows }
 func (f *fakeTerm) Updates() <-chan struct{} { return f.updates }
 func (f *fakeTerm) Done() <-chan struct{}    { return f.done }
 func (f *fakeTerm) AppCursorKeys() bool      { return f.appCursor }
@@ -120,7 +122,20 @@ func (f *fakeTerm) ForegroundProcessName() (string, bool) {
 	return name, ok
 }
 func (f *fakeTerm) Focus(focused bool) { f.focusCalls = append(f.focusCalls, focused) }
-func (f *fakeTerm) Close() error       { f.closed = true; return nil }
+func (f *fakeTerm) Close() error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.closed = true
+	return nil
+}
+
+// isClosed reports whether Close ran. The dock releases a closed tab's terminal in a
+// command, so Close can run on another goroutine.
+func (f *fakeTerm) isClosed() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.closed
+}
 
 // Scrollback returns the history window the dock asks for.
 func (f *fakeTerm) Scrollback(from, count int) (lines []terminal.Line, total int) {
@@ -747,8 +762,8 @@ func TestDockHideKeepsTheShellRunning(t *testing.T) {
 	m := newDockModel(t, newFakeEditor("hello"), DockPorts{Starter: starter})
 	openDock(t, m)
 	dockSettle(t, m, m.runCommand("toggle_utility_dock"))
-	if m.dock.Open() || starter.term.closed {
-		t.Fatalf("open = %v, closed = %v; want hidden and still running", m.dock.Open(), starter.term.closed)
+	if m.dock.Open() || starter.term.isClosed() {
+		t.Fatalf("open = %v, closed = %v; want hidden and still running", m.dock.Open(), starter.term.isClosed())
 	}
 	dockSettle(t, m, m.runCommand("toggle_utility_dock"))
 	if len(starter.dirs) != 1 {
@@ -761,8 +776,8 @@ func TestCloseDockEndsTheShell(t *testing.T) {
 	m := newDockModel(t, newFakeEditor("hello"), DockPorts{Starter: starter})
 	openDock(t, m)
 	m.closeDock()
-	if !starter.term.closed || m.dock.Running() {
-		t.Fatalf("closed = %v, running = %v; want the shell closed and dropped", starter.term.closed, m.dock.Running())
+	if !starter.term.isClosed() || m.dock.Running() {
+		t.Fatalf("closed = %v, running = %v; want the shell closed and dropped", starter.term.isClosed(), m.dock.Running())
 	}
 }
 

@@ -27,6 +27,38 @@ func TestClean(t *testing.T) {
 	}
 }
 
+// TestCleanAllocatesOnlyWhenItRemoves checks clean input, ASCII or not, comes back as it
+// is, and CleanWithMap then allocates the mapping alone.
+func TestCleanAllocatesOnlyWhenItRemoves(t *testing.T) {
+	tests := []struct {
+		name      string
+		in        string
+		clean     float64 // allocations of Clean
+		withMap   float64 // allocations of CleanWithMap
+		wantClean string
+	}{
+		{"ascii", "hello world", 0, 1, "hello world"},
+		{"non-ascii", "你好 wörld 🙂", 0, 1, "你好 wörld 🙂"},
+		{"dirty", "a\u202Eb", 1, 2, "ab"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := Clean(tt.in); got != tt.wantClean {
+				t.Fatalf("Clean(%q) = %q, want %q", tt.in, got, tt.wantClean)
+			}
+			if got, _ := CleanWithMap(tt.in); got != tt.wantClean {
+				t.Fatalf("CleanWithMap(%q) = %q, want %q", tt.in, got, tt.wantClean)
+			}
+			if n := testing.AllocsPerRun(100, func() { _ = Clean(tt.in) }); n != tt.clean {
+				t.Errorf("Clean(%q) allocates %v times, want %v", tt.in, n, tt.clean)
+			}
+			if n := testing.AllocsPerRun(100, func() { _, _ = CleanWithMap(tt.in) }); n != tt.withMap {
+				t.Errorf("CleanWithMap(%q) allocates %v times, want %v", tt.in, n, tt.withMap)
+			}
+		})
+	}
+}
+
 // TestCleanWithMap checks the raw-rune map a highlight remap needs, including a leading
 // removed rune.
 func TestCleanWithMap(t *testing.T) {

@@ -149,6 +149,50 @@ func TestWorkspaceSwitchStaleResultCannotLand(t *testing.T) {
 	}
 }
 
+// TestWorkspaceSwitchDuringCommitKeepsTheBuiltRuntime checks a switch requested while a
+// finished build is being committed does not cancel the committed runtime's context (its
+// terminals, file index and watchers live on it): the build stored its session, so it no
+// longer owns a cancel hook a newer request may fire.
+func TestWorkspaceSwitchDuringCommitKeepsTheBuiltRuntime(t *testing.T) {
+	m, foreground := newWorkspaceManagerTest(t)
+	dormant := createDormant(t, m)
+	realBuild := m.build
+	var buildCtx context.Context
+	m.build = func(ctx context.Context, opts Options) (*runtime, error) {
+		rt, err := realBuild(ctx, opts)
+		buildCtx = ctx
+		return rt, err
+	}
+	realNow := m.now
+	calls, switched := 0, false
+	m.now = func() time.Time {
+		if buildCtx != nil && !switched {
+			calls++
+		}
+		// applyCommit reads the clock twice: under m.mu (focus time), then unlocked (the
+		// registry touch). The second read is inside the commit with the lock free: a new
+		// request arrives there on the UI goroutine.
+		if calls == 2 && !switched {
+			switched = true
+			if _, err := m.beginSelect(foreground); err != nil {
+				t.Errorf("switch back = %v", err)
+			}
+		}
+		return realNow()
+	}
+	cmd, err := m.Select(dormant.File.StableID)
+	if err != nil || cmd == nil {
+		t.Fatalf("Select = %v, %v", cmd, err)
+	}
+	cmd()
+	if !switched {
+		t.Fatal("the commit never reached the switch-back hook")
+	}
+	if buildCtx == nil || buildCtx.Err() != nil {
+		t.Fatalf("the committed runtime's context was canceled: %v", buildCtx.Err())
+	}
+}
+
 // TestWorkspaceSwitchFailureLeavesTheEditor checks a failed materialization reports and
 // keeps the current workspace active.
 func TestWorkspaceSwitchFailureLeavesTheEditor(t *testing.T) {

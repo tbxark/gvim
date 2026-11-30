@@ -1,6 +1,7 @@
 package app
 
 import (
+	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -8,6 +9,12 @@ import (
 
 	"github.com/tbxark/gvim/internal/tui/searchpanel"
 )
+
+// localGitGrep is the Git Grep adapter over a local one-shot that runs git directly, as
+// the local authority does.
+func localGitGrep() gitGrep {
+	return gitGrep{oneShot: execOneShot{home: os.Getenv("HOME")}}
+}
 
 // gitTestRun runs one git command in dir and fails the test on an error.
 func gitTestRun(t *testing.T, dir string, args ...string) {
@@ -39,7 +46,7 @@ func TestGitGrepFindsTrackedFiles(t *testing.T) {
 	gitRepo(t, dir)
 	// A file created after the add is untracked and must not match.
 	writeTree(t, dir, map[string]string{"untracked.txt": "foo\n"})
-	res, err := gitGrep{}.GitGrep(searchpanel.GitRequest{Root: dir, Query: "foo", Limit: 100})
+	res, err := localGitGrep().GitGrep(searchpanel.GitRequest{Root: dir, Query: "foo", Limit: 100})
 	if err != nil {
 		t.Fatalf("GitGrep: %v", err)
 	}
@@ -59,16 +66,16 @@ func TestGitGrepCaseAndExitCodes(t *testing.T) {
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{"a.txt": "FOO\nfoo\n"})
 	gitRepo(t, dir)
-	res, err := gitGrep{}.GitGrep(searchpanel.GitRequest{Root: dir, Query: "FOO", Limit: 100})
+	res, err := localGitGrep().GitGrep(searchpanel.GitRequest{Root: dir, Query: "FOO", Limit: 100})
 	if err != nil || len(res.Files) != 1 || len(res.Files[0].Matches) != 2 {
 		t.Fatalf("folded search = %+v, %v; want both lines", res, err)
 	}
-	res, err = gitGrep{}.GitGrep(searchpanel.GitRequest{Root: dir, Query: "FOO", CaseSensitive: true, Limit: 100})
+	res, err = localGitGrep().GitGrep(searchpanel.GitRequest{Root: dir, Query: "FOO", CaseSensitive: true, Limit: 100})
 	if err != nil || len(res.Files) != 1 || len(res.Files[0].Matches) != 1 {
 		t.Fatalf("case-sensitive search = %+v, %v; want the FOO line", res, err)
 	}
 	// git grep exits 1 for no matches: that is a successful empty result.
-	res, err = gitGrep{}.GitGrep(searchpanel.GitRequest{Root: dir, Query: "zzz-none", Limit: 100})
+	res, err = localGitGrep().GitGrep(searchpanel.GitRequest{Root: dir, Query: "zzz-none", Limit: 100})
 	if err != nil || len(res.Files) != 0 {
 		t.Fatalf("no matches = %+v, %v; want an empty success", res, err)
 	}
@@ -79,7 +86,7 @@ func TestGitGrepQueryWithSpacesAndQuotes(t *testing.T) {
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{"a.txt": "say \"hi there\" now\n"})
 	gitRepo(t, dir)
-	res, err := gitGrep{}.GitGrep(searchpanel.GitRequest{Root: dir, Query: `"hi there`, Limit: 100})
+	res, err := localGitGrep().GitGrep(searchpanel.GitRequest{Root: dir, Query: `"hi there`, Limit: 100})
 	if err != nil {
 		t.Fatalf("GitGrep: %v", err)
 	}
@@ -90,7 +97,7 @@ func TestGitGrepQueryWithSpacesAndQuotes(t *testing.T) {
 
 func TestGitGrepOutsideARepositoryIsAnError(t *testing.T) {
 	t.Parallel()
-	if _, err := (gitGrep{}).GitGrep(searchpanel.GitRequest{Root: t.TempDir(), Query: "foo", Limit: 100}); err == nil {
+	if _, err := localGitGrep().GitGrep(searchpanel.GitRequest{Root: t.TempDir(), Query: "foo", Limit: 100}); err == nil {
 		t.Fatal("a workspace outside a git repository gave no error")
 	}
 }
@@ -116,7 +123,7 @@ func TestGitGrepPathspecs(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			res, err := gitGrep{}.GitGrep(searchpanel.GitRequest{Root: dir, Query: "needle", Pathspecs: tt.pathspecs, Limit: 100})
+			res, err := localGitGrep().GitGrep(searchpanel.GitRequest{Root: dir, Query: "needle", Pathspecs: tt.pathspecs, Limit: 100})
 			if err != nil {
 				t.Fatalf("GitGrep: %v", err)
 			}
@@ -139,7 +146,7 @@ func TestGitGrepNULFilenameWithColonAndMultibyteCol(t *testing.T) {
 	name := "a:b.txt"
 	writeTree(t, dir, map[string]string{name: "café foo bar\n"})
 	gitRepo(t, dir)
-	res, err := gitGrep{}.GitGrep(searchpanel.GitRequest{Root: dir, Query: "foo", Limit: 100})
+	res, err := localGitGrep().GitGrep(searchpanel.GitRequest{Root: dir, Query: "foo", Limit: 100})
 	if err != nil {
 		t.Fatalf("GitGrep: %v", err)
 	}

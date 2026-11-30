@@ -22,11 +22,21 @@ func openFixture(t *testing.T, opts Options, content string) (*Editor, string) {
 	return e, path
 }
 
+// setTabs replaces the tabs of e with docs. They are added as the editor adds a
+// tab, and the MRU history is left empty, so no tab counts as used.
+func setTabs(e *Editor, docs ...*document.Document) {
+	e.docs = nil
+	for _, d := range docs {
+		e.addDoc(d)
+	}
+	e.recent = nil
+}
+
 // docWith returns an editor built from opts whose only tab holds text, with
 // the caret at the start. Nothing is read from disk.
 func docWith(opts Options, text string) *Editor {
 	e := New(opts)
-	e.docs = []*document.Document{document.NewDocument("", text)}
+	setTabs(e, document.NewDocument("", text))
 	e.switchTo(0)
 	return e
 }

@@ -16,9 +16,12 @@ const (
 	InlineOpMax = 256 << 10
 	// DefaultMaxOverlayBytes caps the estimated memory of unsaved edits.
 	DefaultMaxOverlayBytes = 256 << 20
-	// DefaultMaxHistoryBytes caps the estimated memory the undo history keeps.
+	// DefaultMaxHistoryBytes caps the estimated memory the undo history keeps:
+	// the history of a memory buffer, and of a large buffer whose options set
+	// no other cap.
 	DefaultMaxHistoryBytes = 512 << 20
-	// MaxHistoryGroups caps the undo groups a large buffer keeps.
+	// MaxHistoryGroups caps the undo groups a memory buffer keeps, and a large
+	// buffer whose options set no other cap.
 	MaxHistoryGroups = 10_000
 )
 

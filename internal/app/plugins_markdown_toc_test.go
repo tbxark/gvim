@@ -11,8 +11,8 @@ import (
 
 // The native Contents sidebar section, end to end: a real runtime, editor and
 // UI. Fresh ships the same section as the bundled plugin markdown_toc.ts; gvim
-// builds it into the TUI, with the plugin's config keys (plugins.markdown_toc)
-// and its palette entry points, so these tests drive the real config and the
+// builds it into the TUI, configured by the config's contents section, with the
+// plugin's palette entry points, so these tests drive the real config and the
 // real palette.
 
 // tocDoc has two real headings, a "# comment" in a fenced block, and a third heading.

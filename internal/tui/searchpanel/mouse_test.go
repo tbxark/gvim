@@ -78,6 +78,7 @@ func TestMouseOptionsAndBounds(t *testing.T) {
 	}
 	// Locate visible controls from the painted row, including their spacing.
 	line := draw(p, 160, 30).Plain()[geo.optY]
+	var research tea.Cmd
 	for _, tc := range []struct {
 		label string
 		check func() bool
@@ -90,12 +91,14 @@ func TestMouseOptionsAndBounds(t *testing.T) {
 		if x < 0 {
 			t.Fatalf("missing %s", tc.label)
 		}
-		click(x, geo.optY, tea.MouseLeft)
+		research = click(x, geo.optY, tea.MouseLeft)
 		if !tc.check() {
 			t.Fatalf("%s did not toggle", tc.label)
 		}
 	}
-	// Redraw after option changes; Replace All follows the keyboard command.
+	// Redraw after option changes and their search (a replacement waits for it); Replace
+	// All follows the keyboard command.
+	step(t, p, research)
 	line = draw(p, 160, 30).Plain()[geo.optY]
 	x := strings.Index(line, "Replace All")
 	if x < 0 {

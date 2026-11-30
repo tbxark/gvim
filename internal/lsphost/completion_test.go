@@ -1,13 +1,17 @@
 package lsphost
 
 import (
+	"context"
+	"path/filepath"
 	"testing"
 
 	"go.lsp.dev/protocol"
 
 	"github.com/tbxark/gvim/buffer"
+	"github.com/tbxark/gvim/config"
 	"github.com/tbxark/gvim/internal/tui"
 	"github.com/tbxark/gvim/lsp"
+	"github.com/tbxark/gvim/lsp/lsptest"
 )
 
 // TestUICompletionConvertsAdditionalEditsFromUTF16 checks the ranges of an
@@ -88,5 +92,56 @@ func TestUICompletionResolveToken(t *testing.T) {
 	}
 	if _, err := p.ResolveCompletion("/p/a.go", 999); err == nil {
 		t.Fatal("ResolveCompletion accepted an unknown token")
+	}
+}
+
+// startFakeServerPort is a port whose go server is an lsptest.FakeServer that
+// reports caps, with path open on it.
+func startFakeServerPort(t *testing.T, caps protocol.ServerCapabilities) (*lspPort, *lsptest.FakeServer, string) {
+	t.Helper()
+	clientEnd, serverEnd := lsptest.NewPipePair()
+	srv, conn := lsptest.StartServer(serverEnd, nil)
+	srv.Canned.Caps = caps
+	t.Cleanup(func() { _ = conn.Close(); _ = serverEnd.Close() })
+	port := New(map[string]config.LSPServer{"go": {Command: "fake"}}).(*lspPort)
+	port.SetSpawner(func(_ context.Context, cfg lsp.Config) (*lsp.Client, error) {
+		return lsp.NewClient(clientEnd, cfg), nil
+	})
+	root := t.TempDir()
+	port.SetRoot(root)
+	t.Cleanup(func() { _ = port.Stop() })
+	path := filepath.Join(root, "a.go")
+	if _, err := port.Open(path, "go", "package a\n"); err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	return port, srv, path
+}
+
+// TestCompletionResolveTokensStayUniqueAcrossRequests checks that a resolve token
+// from an older completion request never resolves an item of a newer one: the
+// older popup can still be accepted after a newer request ran.
+func TestCompletionResolveTokensStayUniqueAcrossRequests(t *testing.T) {
+	resolve := true
+	port, srv, path := startFakeServerPort(t, protocol.ServerCapabilities{
+		CompletionProvider: &protocol.CompletionOptions{ResolveProvider: &resolve},
+	})
+	ask := func(label string) tui.CompletionItem {
+		t.Helper()
+		srv.Canned.Completion = protocol.CompletionItemSlice{{Label: label, Data: protocol.LSPAny("{}")}}
+		items, err := port.Completion(path, buffer.Pos{})
+		if err != nil || len(items) != 1 || items[0].ResolveToken == 0 {
+			t.Fatalf("completion %q = %+v, %v, want one resolvable item", label, items, err)
+		}
+		return items[0]
+	}
+	first, second := ask("first"), ask("second")
+	if first.ResolveToken == second.ResolveToken {
+		t.Fatalf("both requests gave token %d", first.ResolveToken)
+	}
+	if got, err := port.ResolveCompletion(path, first.ResolveToken); err == nil && got.Label != "first" {
+		t.Fatalf("the older token resolved %q, want the older item or an error", got.Label)
+	}
+	if got, err := port.ResolveCompletion(path, second.ResolveToken); err != nil || got.Label != "second" {
+		t.Fatalf("the newer token resolved %q, %v, want the newer item", got.Label, err)
 	}
 }

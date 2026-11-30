@@ -163,9 +163,10 @@ func (e *Editor) PlanSaveAll() (SavePlan, error) {
 
 // ApplySavePlan records the results of a planned save on the editor's goroutine. A
 // written file marks its document saved (see ApplySaves), and a Save As then takes
-// its path and becomes a permanent tab. The document that was saved gets the status
-// "Saved", or the failure. Save All sets the active tab's status to its summary. It
-// returns the failure, or nil when every write worked.
+// its path and becomes a permanent tab, unless its tab was closed during the write.
+// The document that was saved gets the status "Saved", or the failure. Save All sets
+// the active tab's status to its summary. It returns the failure, or nil when every
+// write worked.
 func (e *Editor) ApplySavePlan(p SavePlan, results []document.SaveResult) error {
 	// Release the Save As target claim on every outcome, including an error or a
 	// cancelled write; the writes have finished by the time this applies.
@@ -182,6 +183,11 @@ func (e *Editor) ApplySavePlan(p SavePlan, results []document.SaveResult) error 
 		return err
 	}
 	d := results[0].Job.Doc
+	if e.indexOfDoc(d) < 0 {
+		// The tab was closed while the file was written: the write is recorded, and
+		// the closed document takes no new path and joins no shared buffer.
+		return nil
+	}
 	if p.renameTo != "" {
 		oldPath := d.Path
 		d.Rename(p.renameTo)

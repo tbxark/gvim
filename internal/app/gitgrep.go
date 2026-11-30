@@ -9,7 +9,7 @@ import (
 	"github.com/tbxark/gvim/authority"
 	"github.com/tbxark/gvim/gitstate"
 	"github.com/tbxark/gvim/internal/tui/searchpanel"
-	"github.com/tbxark/gvim/shellcmd"
+	"github.com/tbxark/gvim/internal/tui/textsafe"
 )
 
 // gitGrep runs git grep in the work tree of the workspace root for the panel's Git Grep
@@ -20,7 +20,7 @@ type gitGrep struct {
 	// process; nil applies the inherited environment.
 	spawnEnv func() []string
 	// oneShot is the workspace authority's one-shot surface: git grep runs through
-	// it, so a remote workspace greps the remote work tree. Nil keeps shellcmd.
+	// it, under the authority's trust gate and environment.
 	oneShot authority.OneShot
 }
 
@@ -49,14 +49,7 @@ func (g gitGrep) GitGrep(req searchpanel.GitRequest) (searchpanel.GitResult, err
 	if g.spawnEnv != nil {
 		extraEnv = g.spawnEnv()
 	}
-	var text string
-	var code int
-	var err error
-	if g.oneShot != nil {
-		text, code, err = runGitGrepOneShot(g.oneShot, root, argv, extraEnv, gitGrepTimeout)
-	} else {
-		text, code, err = shellcmd.RunArgsEnv(root, argv, "", gitGrepTimeout, extraEnv)
-	}
+	text, code, err := runGitGrepOneShot(g.oneShot, root, argv, extraEnv, gitGrepTimeout)
 	if err != nil {
 		return out, err
 	}
@@ -66,22 +59,7 @@ func (g gitGrep) GitGrep(req searchpanel.GitRequest) (searchpanel.GitResult, err
 	if code == 1 || text == "" {
 		return out, nil
 	}
-	return parseGitGrepNullOutput(text, limit, utf8.RuneCountInString(cleanRemoteDisplayText(req.Query)), func(rel string) string {
+	return parseGitGrepNullOutput(text, limit, utf8.RuneCountInString(textsafe.Clean(req.Query)), func(rel string) string {
 		return filepath.Join(root, filepath.FromSlash(rel))
 	}), nil
-}
-
-// gitGrepArgv builds the git grep command line for req: arguments are passed as argv (no
-// shell), pathspecs go after "--" so they are never read as options.
-func gitGrepArgv(req searchpanel.GitRequest) []string {
-	argv := []string{"git", "-c", "core.quotePath=false", "grep", "-n", "--column", "-I"}
-	if !req.CaseSensitive {
-		argv = append(argv, "-i")
-	}
-	argv = append(argv, "-e", req.Query)
-	if len(req.Pathspecs) > 0 {
-		argv = append(argv, "--")
-		argv = append(argv, req.Pathspecs...)
-	}
-	return argv
 }

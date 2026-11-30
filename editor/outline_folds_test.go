@@ -80,9 +80,6 @@ func TestOutlineFoldsReplaceAndClear(t *testing.T) {
 	if got := d.Folds(4); !slices.Equal(got, want) {
 		t.Fatalf("folds after replacing the set = %v, want %v", got, want)
 	}
-	if got := d.OutlineFolds(); !slices.Equal(got, want) {
-		t.Errorf("OutlineFolds() = %v, want %v", got, want)
-	}
 	e.SetOutlineFolds(path, nil, version)
 	if got := d.Folds(4); len(got) != 0 {
 		t.Fatalf("folds after clearing = %v, want none", got)

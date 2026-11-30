@@ -247,29 +247,6 @@ func TestContentsStaleScan(t *testing.T) {
 	}
 }
 
-func TestParseSettings(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name string
-		raw  map[string]any
-		want Settings
-	}{
-		{"no settings are the defaults", nil, DefaultSettings()},
-		{"the documented values", map[string]any{"max_depth": float64(3), "follow": "scroll", "fold_buffer": true, "rows": float64(20), "auto_open": false}, Settings{MaxDepth: 3, Follow: FollowScroll, FoldBuffer: true, Rows: 20}},
-		{"numbers are clamped", map[string]any{"max_depth": float64(9), "rows": float64(0)}, Settings{MaxDepth: 6, Follow: FollowCursor, Rows: 1, AutoOpen: true}},
-		{"a wrong type keeps the default", map[string]any{"max_depth": "three", "follow": float64(1), "fold_buffer": "yes", "rows": true, "auto_open": float64(1)}, DefaultSettings()},
-		{"an unknown key is ignored", map[string]any{"depth": float64(2)}, DefaultSettings()},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			if got := ParseSettings(tt.raw); got != tt.want {
-				t.Fatalf("ParseSettings = %+v, want %+v", got, tt.want)
-			}
-		})
-	}
-}
-
 // drawContents paints c into a 20-wide column whose Contents body is rows 2..5.
 func drawContents(c *Contents, focus bool) *grid.Grid {
 	c.SetFocus(focus)

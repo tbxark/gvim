@@ -9,9 +9,9 @@ import (
 	"github.com/tbxark/gvim/buffer/buffertest"
 )
 
-// ReplaceAt does what Replace does, on a memory buffer and on a large one, for
-// every match of the query.
-func TestReplaceAtEqualsReplace(t *testing.T) {
+// ReplaceAt does the same on a memory buffer and on a large one, for every match
+// of the query.
+func TestReplaceAtLargeEqualsMemory(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name string
@@ -42,7 +42,7 @@ func TestReplaceAtEqualsReplace(t *testing.T) {
 			}
 			for i, m := range all {
 				ref := buffer.New(tt.text)
-				wantRet, err := Replace(ref, tt.q, tt.repl, m)
+				wantRet, err := ReplaceAt(ref, tt.q, tt.repl, m)
 				if err != nil {
 					t.Fatal(err)
 				}

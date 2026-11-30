@@ -2,6 +2,7 @@ package tui
 
 import (
 	"errors"
+	"fmt"
 	"image/color"
 	"slices"
 	"strings"
@@ -139,16 +140,11 @@ func TestInlayHintsStartFromTheViewOptions(t *testing.T) {
 	}
 }
 
-// testError is a plain error for the tests.
-type testError struct{ text string }
-
-func (e *testError) Error() string { return e.text }
-
 // TestInlayHintErrorStopsTheRefresh checks a server that does not serve inlay
 // hints: the toggle reports the reason and the refreshes stop.
 func TestInlayHintErrorStopsTheRefresh(t *testing.T) {
 	port := newFakeLSP("go")
-	port.dataErr = &testError{"no server serves inlay_hints"}
+	port.dataErr = fmt.Errorf("no server serves inlay_hints: %w", ErrLSPUnsupported)
 	lt := newLSPTest(t, port, &lspTab{path: "/p/a.go", lines: []string{"let x = 1"}})
 	lt.open()
 	// The hints start on, so the open request fails once and the reason is kept.
@@ -171,7 +167,7 @@ func TestSemanticTokenErrorStopsTheRefresh(t *testing.T) {
 	port := newFakeLSP("go")
 	lt := newLSPTest(t, port, &lspTab{path: "/p/a.go", lines: []string{"let x = 1"}})
 	lt.open()
-	port.dataErr = &testError{"no server serves semantic_tokens"}
+	port.dataErr = fmt.Errorf("no server serves semantic_tokens: %w", ErrLSPUnsupported)
 	lt.drain(lt.m.lspDataArm(lspDataTokens))
 	calls := port.tokenCalls
 	if calls == 0 {
@@ -266,7 +262,7 @@ func TestFoldingRangesReachTheEditor(t *testing.T) {
 // language's refresh stops instead of asking on every edit.
 func TestFoldRequestStopsAfterAFailure(t *testing.T) {
 	port := newFakeLSP("go")
-	port.dataErr = &testError{"no server serves folding_range"}
+	port.dataErr = fmt.Errorf("no server serves folding_range: %w", ErrLSPUnsupported)
 	lt := newLSPTest(t, port, &lspTab{path: "/p/a.go", lines: []string{"a"}})
 	lt.open()
 	lt.drain(lt.m.lspDataArm(lspDataFolds))
@@ -287,7 +283,7 @@ func TestDataErrorBlamesTheLanguageOfTheDocumentAsked(t *testing.T) {
 		&lspTab{path: "/p/b.py", lines: []string{"x = 1"}},
 	)
 	lt.ed.active = 1
-	err := errors.New("unsupported")
+	err := fmt.Errorf("lsp: %w", ErrLSPUnsupported)
 	lt.feed(lspHintsDoneMsg{path: "/p/a.go", err: err})
 	lt.feed(lspTokensDoneMsg{path: "/p/a.go", err: err})
 	lt.feed(lspFoldsDoneMsg{path: "/p/a.go", err: err})
@@ -295,5 +291,102 @@ func TestDataErrorBlamesTheLanguageOfTheDocumentAsked(t *testing.T) {
 		if errs["go"] == "" || errs["python"] != "" {
 			t.Errorf("%s errors = %v, want only go", name, errs)
 		}
+	}
+}
+
+// TestLSPDataTransientErrorIsAskedAgain checks that only an unsupported feature stops
+// the refreshes: a timeout or a cancelled request is asked again at the next refresh.
+func TestLSPDataTransientErrorIsAskedAgain(t *testing.T) {
+	tests := []struct {
+		name  string
+		kind  lspDataKind
+		calls func(*fakeLSP) int
+	}{
+		{"hints", lspDataHints, func(f *fakeLSP) int { return f.hintCalls }},
+		{"tokens", lspDataTokens, func(f *fakeLSP) int { return f.tokenCalls }},
+		{"folds", lspDataFolds, func(f *fakeLSP) int { return f.foldCalls }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			port := newFakeLSP("go")
+			lt := newLSPTest(t, port, &lspTab{path: "/p/a.go", lines: []string{"package a"}})
+			lt.open()
+			port.dataErr = errors.New("request timed out")
+			lt.drain(lt.m.lspDataArm(tt.kind))
+			first := tt.calls(port)
+			if first == 0 {
+				t.Fatal("no request")
+			}
+			port.dataErr = nil
+			lt.drain(lt.m.lspDataArm(tt.kind))
+			if got := tt.calls(port); got != first+1 {
+				t.Fatalf("requests = %d after a transient failure, want %d", got, first+1)
+			}
+		})
+	}
+}
+
+// TestLSPDataUnsupportedIsForgottenOnRestart checks that a restart of the servers
+// asks again for the data a language's server did not serve: the new server may.
+func TestLSPDataUnsupportedIsForgottenOnRestart(t *testing.T) {
+	port := newFakeLSP("go")
+	port.dataErr = fmt.Errorf("lsp: %w", ErrLSPUnsupported)
+	lt := newLSPTest(t, port, &lspTab{path: "/p/a.go", lines: []string{"package a"}})
+	lt.open()
+	lt.drain(lt.m.lspDataArm(lspDataTokens))
+	lt.drain(lt.m.lspDataArm(lspDataFolds))
+	if lt.m.lsp.hintErr["go"] == "" || lt.m.lsp.tokenErr["go"] == "" || lt.m.lsp.foldErr["go"] == "" {
+		t.Fatalf("errors = %v %v %v, want every kind latched", lt.m.lsp.hintErr, lt.m.lsp.tokenErr, lt.m.lsp.foldErr)
+	}
+	port.dataErr = nil
+	lt.runMsgs(lt.act("lsp_restart"))
+	if len(lt.m.lsp.hintErr)+len(lt.m.lsp.tokenErr)+len(lt.m.lsp.foldErr) != 0 {
+		t.Fatalf("errors after restart = %v %v %v, want none", lt.m.lsp.hintErr, lt.m.lsp.tokenErr, lt.m.lsp.foldErr)
+	}
+}
+
+// TestLSPDataRequestNeedsAnOpenTrack checks a refresh timer that fires after the
+// document was closed on its server: no request is sent for it.
+func TestLSPDataRequestNeedsAnOpenTrack(t *testing.T) {
+	port := newFakeLSP("go")
+	lt := newLSPTest(t, port, &lspTab{path: "/p/a.go", lines: []string{"package a"}})
+	lt.open()
+	arm := lt.m.lspDataArm(lspDataTokens)
+	calls := port.tokenCalls
+	lt.runMsgs(lt.act("lsp_toggle_for_buffer"))
+	lt.drain(arm)
+	if port.tokenCalls != calls {
+		t.Fatalf("token requests = %d after the document closed, want %d", port.tokenCalls, calls)
+	}
+}
+
+// TestLSPStopDropsThePaintedData checks lsp_stop forgets the inlay hints, the semantic
+// tokens and the LSP folds of every document, and that a reply arriving after the stop
+// paints nothing.
+func TestLSPStopDropsThePaintedData(t *testing.T) {
+	port := newFakeLSP("go")
+	port.hints = []InlayHint{{Line: 0, Col: 1, Text: "x:"}}
+	port.tokens = []SemanticToken{{Line: 0, Start: 0, End: 1, Type: "keyword"}}
+	port.folds = []FoldRange{{StartLine: 0, EndLine: 1}}
+	lt := newLSPTest(t, port, &lspTab{path: "/p/a.go", lines: []string{"a(b)", "c"}})
+	lt.open()
+	lt.drain(lt.m.lspDataArm(lspDataHints))
+	lt.drain(lt.m.lspDataArm(lspDataTokens))
+	lt.drain(lt.m.lspDataArm(lspDataFolds))
+	if len(lt.m.lsp.hints["/p/a.go"]) == 0 || len(lt.m.lsp.tokens["/p/a.go"]) == 0 || len(lt.ed.externalFolds["/p/a.go"]) == 0 {
+		t.Fatalf("data before the stop = %v %v %v, want all three", lt.m.lsp.hints, lt.m.lsp.tokens, lt.ed.externalFolds)
+	}
+	lt.runMsgs(lt.act("lsp_stop"))
+	if len(lt.m.lsp.hints)+len(lt.m.lsp.tokens) != 0 || len(lt.ed.externalFolds["/p/a.go"]) != 0 {
+		t.Fatalf("data after the stop = %v %v %v, want none", lt.m.lsp.hints, lt.m.lsp.tokens, lt.ed.externalFolds)
+	}
+	if _, ok := lt.m.lsp.tokenTop["/p/a.go"]; ok {
+		t.Fatal("tokenTop kept the stopped document")
+	}
+	lt.feed(lspHintsDoneMsg{path: "/p/a.go", hints: port.hints})
+	lt.feed(lspTokensDoneMsg{path: "/p/a.go", tokens: port.tokens})
+	lt.feed(lspFoldsDoneMsg{path: "/p/a.go", ranges: port.folds})
+	if len(lt.m.lsp.hints)+len(lt.m.lsp.tokens) != 0 || len(lt.ed.externalFolds["/p/a.go"]) != 0 {
+		t.Fatalf("data after a late reply = %v %v %v, want none", lt.m.lsp.hints, lt.m.lsp.tokens, lt.ed.externalFolds)
 	}
 }

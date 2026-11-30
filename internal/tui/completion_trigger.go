@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"github.com/tbxark/gvim/document"
 	"slices"
 	"strings"
 
@@ -140,7 +139,7 @@ func (m *Model) refilterCompletion(c *lspCompletion, prefix string, wordStart, a
 		}
 	}
 	m.closeCompletion(c)
-	m.openCompletionList(c.path, at, c.all, shown, origins, document.Version{}, false, selected)
+	m.openCompletionList(c.path, at, c.all, shown, origins, selected)
 	return true
 }
 

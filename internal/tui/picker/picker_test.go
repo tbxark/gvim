@@ -523,3 +523,20 @@ func TestEnterBeforeTheOpeningRankUsesTheInitialQuery(t *testing.T) {
 		t.Fatalf("events = %v, want Chosen{102}", res.Events)
 	}
 }
+
+// TestEnterAfterSetItemsBeforeRankChoosesALiveItem: SetItems on a filtered fuzzy picker keeps
+// the old rows until its ranking arrives, so Enter before that ranks the new items and never
+// chooses an item that SetItems removed.
+func TestEnterAfterSetItemsBeforeRankChoosesALiveItem(t *testing.T) {
+	t.Parallel()
+	p := New(style.New(theme.Theme{}), Options{Items: items("alpha", "beta"), Fuzzy: true, InitialQuery: "al"})
+	apply(p, p.Init().Rank)
+	if !slices.Equal(ids(p), []int{100}) {
+		t.Fatalf("rows = %v", ids(p))
+	}
+	p.SetItems([]Item{{ID: 1, Text: "alpine"}, {ID: 2, Text: "zeta"}})
+	res := p.Update(key("enter"))
+	if len(res.Events) != 1 || res.Events[0] != (Chosen{ID: 1}) {
+		t.Fatalf("events = %v, want Chosen{1} (the removed item 100 must not be chosen)", res.Events)
+	}
+}

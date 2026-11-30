@@ -40,7 +40,7 @@ type Entry struct {
 	I18nKey string
 	DescKey string
 	Source  string // SourceBuiltin for the builtin table
-	// Disabled is set by SearchIn: the command is listed but cannot run in the
+	// Disabled is set by Search: the command is listed but cannot run in the
 	// current state. Disabled entries sort after enabled ones.
 	Disabled bool
 	// When holds the Holds-style predicates of a plugin command ("has_buffer",
@@ -151,23 +151,12 @@ func DefaultState() State {
 	return State{TextBuffer: true, Editable: true, HasPath: true}
 }
 
-// Search returns the entries that match a raw query, best match first, for the
-// DefaultState. It handles only ModeCommand and returns nil for other modes.
-func Search(entries []Entry, query string) []Entry {
-	return SearchIn(entries, query, DefaultState())
-}
-
-// SearchIn is Search for an explicit editor state. It hides commands whose
-// custom contexts are not active, marks the rest Disabled from st, and ranks
-// them the way the legacy palette does.
-func SearchIn(entries []Entry, query string, st State) []Entry {
-	return SearchInHistory(entries, query, st, nil)
-}
-
-// SearchInHistory is SearchIn with the command palette's usage history, most recent
-// first. Fresh records each palette/plugin command run and uses that order to rank
-// equal matches and the empty command query.
-func SearchInHistory(entries []Entry, query string, st State, history []string) []Entry {
+// Search returns the entries that match a raw query, best match first. It handles only
+// ModeCommand and returns nil for other modes. It hides commands whose custom contexts
+// are not active in st and marks the rest Disabled from st. history is the command
+// palette's usage history, most recent first: Fresh records each palette/plugin command
+// run and uses that order to rank equal matches and the empty command query.
+func Search(entries []Entry, query string, st State, history []string) []Entry {
 	mode, text := ParseQuery(query)
 	if mode != ModeCommand {
 		return nil
@@ -177,7 +166,7 @@ func SearchInHistory(entries []Entry, query string, st State, history []string) 
 		e.Disabled = !available(e, st)
 		visible = append(visible, e)
 	}
-	return FilterHistory(visible, text, history)
+	return Filter(visible, text, history)
 }
 
 // available reports whether a command can run in the normal editor context with
@@ -226,16 +215,10 @@ var editingActions = map[string]bool{
 // not empty, it matches on its description. Results are sorted by, in order:
 // enabled before disabled; name matches before description matches; an exact
 // name match (case-insensitive, trimmed text) before other name matches; higher
-// match score first; then name in byte order. With an empty text every entry
-// matches, sorted only by disabled state and name.
-func Filter(entries []Entry, text string) []Entry {
-	return FilterHistory(entries, text, nil)
-}
-
-// FilterHistory is Filter with the command palette's usage history, most recent first.
-// After the match-quality criteria it orders used commands by recency and never-used
-// commands alphabetically, as Fresh's command registry does.
-func FilterHistory(entries []Entry, text string, history []string) []Entry {
+// match score first; then by history, the command palette's usage history (most
+// recent first): used commands by recency, never-used ones alphabetically, as
+// Fresh's command registry does. With an empty text every entry matches.
+func Filter(entries []Entry, text string, history []string) []Entry {
 	type candidate struct {
 		e     Entry
 		kind  int // 0: name match, 1: description match

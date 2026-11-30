@@ -13,7 +13,7 @@ import (
 // withDoc returns a 5-row editor whose only tab holds text.
 func withDoc(text string) *Editor {
 	e := New(Options{Rows: 5, Cols: 80})
-	e.docs = []*document.Document{document.NewDocument("", text)}
+	setTabs(e, document.NewDocument("", text))
 	e.switchTo(0)
 	return e
 }
@@ -22,10 +22,11 @@ func withDoc(text string) *Editor {
 // active. The paths are fake; nothing is read from disk.
 func withTabs(names ...string) *Editor {
 	e := New(Options{Rows: 5, Cols: 80})
-	e.docs = nil
-	for _, n := range names {
-		e.docs = append(e.docs, document.NewDocument("/fake/"+n, ""))
+	docs := make([]*document.Document, len(names))
+	for i, n := range names {
+		docs[i] = document.NewDocument("/fake/"+n, "")
 	}
+	setTabs(e, docs...)
 	e.switchTo(0)
 	return e
 }

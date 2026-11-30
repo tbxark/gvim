@@ -67,7 +67,8 @@ func (p *Panel) exitMarkerRow() int {
 		return -1
 	}
 	if p.term != nil {
-		return p.exitMarkerRowAt(p.term.Screen().Rows)
+		_, rows := p.term.Size()
+		return p.exitMarkerRowAt(rows)
 	}
 	return p.exitMarkerRowAt(p.scroll.screenRows)
 }

@@ -2427,35 +2427,6 @@ func TestParseGitGrepNullOutputRejectsSpoofedPaths(t *testing.T) {
 	}
 }
 
-// TestCleanRemoteDisplayText: match text drops Cc/Cf and invalid UTF-8 bytes before paint,
-// keeping tab/newline semantics and readable characters.
-func TestCleanRemoteDisplayText(t *testing.T) {
-	tests := []struct {
-		name string
-		in   string
-		want string
-	}{
-		{"plain and tab/newline kept", "hello\tworld\nnext", "hello\tworld\nnext"},
-		{"CJK and emoji kept", "你好🙂", "你好🙂"},
-		{"ANSI escape and BEL removed", "safe\x1b[31mred\x07", "safe[31mred"},
-		{"CSI and OSC controls removed", "a\x9b31mb\x1b]0;title\x07c", "a31mb]0;titlec"},
-		{"bidi and zero-width format removed", "a\u202Eb\u200Bc\u200E", "abc"},
-		{"invalid UTF-8 bytes removed", "a\xffb\xc3", "ab"},
-		{"carriage return removed", "a\rb", "ab"},
-		{"NUL and other Cc removed", "a\x00b\x01c\x7fd", "abcd"},
-	}
-	if got := cleanRemoteDisplayText(""); got != "" {
-		t.Errorf("empty = %q", got)
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := cleanRemoteDisplayText(tt.in); got != tt.want {
-				t.Errorf("cleanRemoteDisplayText(%q) = %q, want %q", tt.in, got, tt.want)
-			}
-		})
-	}
-}
-
 // TestRemoteSearchSanitizesMatchText: a hostile remote body cannot paint control/format
 // bytes in the result list, while the match itself is still found.
 func TestRemoteSearchSanitizesMatchText(t *testing.T) {

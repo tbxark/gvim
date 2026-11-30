@@ -28,10 +28,9 @@ func (e *Editor) loadSpec() document.LoadSpec {
 // it.
 func (e *Editor) isLargePath(path string) bool {
 	if e.opts.FileAccess != nil {
-		// A remote document is loaded whole through its access in a command; there is no
-		// large-file mode for it, and no local stat may run for it here (Update calls
-		// this). Reporting true routes the TUI's open through its asynchronous load.
-		return true
+		// A remote document is loaded whole through its access; there is no large file
+		// mode for it, and no local stat may run for its path.
+		return false
 	}
 	spec := e.loadSpec().LargeConf
 	if spec.Threshold == 0 {
@@ -45,6 +44,13 @@ func (e *Editor) isLargePath(path string) bool {
 // looks at the file's size, so the caller may ask before it reads the file.
 func (e *Editor) IsLargePath(path string) bool {
 	return e.isLargePath(path)
+}
+
+// NeedsAsyncLoad reports whether the open of path must read the file off the update
+// loop, with LoadFunc: a file that would open in large file mode, or any file of a remote
+// workspace, whose read is remote I/O. Like IsLargePath it reads no file content.
+func (e *Editor) NeedsAsyncLoad(path string) bool {
+	return e.opts.FileAccess != nil || e.isLargePath(path)
 }
 
 // LoadFullFunc returns the read of path that loads the file whole, as a small file is

@@ -50,7 +50,6 @@ func (e *Editor) replaceRecent(old, next *document.Document) {
 // by session restore, which knows the documents by path and maps them back to the new
 // tab indices; an empty order leaves the history empty.
 func (e *Editor) SetRecentTabIndices(order []int) {
-	e.adoptAll()
 	e.recent = e.recent[:0]
 	seen := make([]bool, len(e.docs))
 	for _, i := range order {
@@ -67,7 +66,6 @@ func (e *Editor) SetRecentTabIndices(order []int) {
 // (or were adopted directly) follow in tab order. It is the order multi-buffer completion
 // and dabbrev search the other open buffers, Fresh's MRU order.
 func (e *Editor) RecentTabIndices() []int {
-	e.adoptAll()
 	out := make([]int, 0, len(e.docs))
 	seen := make([]bool, len(e.docs))
 	add := func(i int) {

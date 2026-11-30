@@ -4,6 +4,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -47,6 +48,7 @@ type fakeTerm struct {
 	drag          bool                  // the shell asked for drag motion (1002)
 	allMotion     bool                  // the shell asked for all motion (1003)
 	mice          []terminal.MouseEvent // the mouse events the dock forwarded
+	screenCalls   atomic.Int32          // the full-screen copies the dock asked for
 }
 
 func newFakeTerm() *fakeTerm {
@@ -77,7 +79,9 @@ func (f *fakeTerm) Resize(cols, rows int) error {
 	return nil
 }
 
-func (f *fakeTerm) Screen() terminal.Screen          { return f.screen }
+func (f *fakeTerm) Screen() terminal.Screen          { f.screenCalls.Add(1); return f.screen }
+func (f *fakeTerm) Cursor() terminal.Cursor          { return f.screen.Cursor }
+func (f *fakeTerm) Size() (cols, rows int)           { return f.screen.Cols, f.screen.Rows }
 func (f *fakeTerm) Updates() <-chan struct{}         { return f.updates }
 func (f *fakeTerm) Done() <-chan struct{}            { return f.done }
 func (f *fakeTerm) AppCursorKeys() bool              { return f.appCursor }
@@ -301,7 +305,7 @@ func TestWaitEventReportsWhatHappened(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			f := newFakeTerm()
 			tt.setup(f)
-			msgs := runWithin(t, waitEvent(f, 3, tt.live, tt.watchExit), 2*time.Second)
+			msgs := runWithin(t, waitEvent(f, 3, tt.live, tt.watchExit, nil), 2*time.Second)
 			if len(msgs) != 1 || msgs[0] != tt.want {
 				t.Fatalf("messages = %#v, want [%#v]", msgs, tt.want)
 			}

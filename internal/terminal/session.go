@@ -168,8 +168,9 @@ func (s *Session) ForegroundProcessSupported() bool {
 }
 
 // ForegroundProcessName reads the current foreground process group's program name
-// through bounded OS introspection: one tcgetpgrp ioctl plus at most one bounded
-// /proc read (Linux) or a ps spawn with a 500 ms timeout (other Unix). It performs
+// through bounded OS introspection: one tcgetpgrp ioctl plus one bounded /proc read
+// (Linux) or kern.proc.pid sysctl (macOS), and a ps spawn with a 500 ms timeout only
+// where neither answers (the BSDs). It performs
 // no IO on the update path and never blocks the dock: callers run it in a tea.Cmd.
 // It returns false for remote/unsupported transports, a closed session, or a
 // failed read.
@@ -230,6 +231,39 @@ func (s *Session) Screen() Screen {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	rows, cols := s.emu.Height(), s.emu.Width()
+	sc := Screen{
+		Rows:   rows,
+		Cols:   cols,
+		Cursor: s.cursorLocked(),
+		Alt:    s.altScreen,
+		cells:  make([]Cell, rows*cols),
+	}
+	for r := range rows {
+		for c := range cols {
+			sc.cells[r*cols+c] = cellOf(s.emu.CellAt(c, r))
+		}
+	}
+	return sc
+}
+
+// Cursor returns the cursor as Screen reports it, without copying the cells, for
+// a caller that needs only the cursor (the dock's caret, every frame).
+func (s *Session) Cursor() Cursor {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.cursorLocked()
+}
+
+// Size returns the screen size in cells as Screen reports it, without copying the
+// cells.
+func (s *Session) Size() (cols, rows int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.emu.Width(), s.emu.Height()
+}
+
+// cursorLocked reads the emulator's cursor. The caller holds mu.
+func (s *Session) cursorLocked() Cursor {
 	pos := s.emu.CursorPosition()
 	style, _ := s.emu.CursorStyle()
 	shape := "block"
@@ -239,21 +273,7 @@ func (s *Session) Screen() Screen {
 	case vt.CursorBar:
 		shape = "bar"
 	}
-	sc := Screen{
-		Rows: rows,
-		Cols: cols,
-		Cursor: Cursor{
-			Row: pos.Y, Col: pos.X, Visible: !s.emu.CursorHidden(), Shape: shape,
-		},
-		Alt:   s.altScreen,
-		cells: make([]Cell, rows*cols),
-	}
-	for r := range rows {
-		for c := range cols {
-			sc.cells[r*cols+c] = cellOf(s.emu.CellAt(c, r))
-		}
-	}
-	return sc
+	return Cursor{Row: pos.Y, Col: pos.X, Visible: !s.emu.CursorHidden(), Shape: shape}
 }
 
 // AppCursorKeys reports whether the child has turned on application cursor keys

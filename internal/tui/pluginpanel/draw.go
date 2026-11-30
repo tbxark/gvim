@@ -705,7 +705,7 @@ func (pt *painter) list(node pluginapi.Widget, x, y, wd, h int) {
 		sel = 0
 	}
 	top := windowTop(sel, rows, len(items))
-	pt.p.lastVisibleRows = max(rows, 1)
+	pt.p.setWindowRows(fi, rows)
 	if len(items) == 0 {
 		pt.g.Put(x, y, x+wd, space.End("(empty)", wd), pt.p.chrome.Muted)
 		return
@@ -744,6 +744,14 @@ func (pt *painter) list(node pluginapi.Widget, x, y, wd, h int) {
 			pt.g.Put(cx+2, y+k, x+wd, space.End(Sanitize(it.Detail), x+wd-cx-2), detail)
 		}
 		pt.p.hits = append(pt.p.hits, hit{r: Rect{X: x, Y: y + k, W: wd, H: 1}, kind: hitListRow, focusIdx: fi, index: i, disabled: it.Disabled, path: widgetPath(pt.p, fi)})
+	}
+}
+
+// setWindowRows records the window height of the list or tree with focus index fi, for
+// its page moves.
+func (p *Panel) setWindowRows(fi, rows int) {
+	if fi >= 0 && fi < len(p.focusables) {
+		p.focusables[fi].rows = max(rows, 1)
 	}
 }
 
@@ -791,7 +799,7 @@ func (pt *painter) tree(node pluginapi.Widget, x, y, wd, h int) {
 	if node.VisibleRows > 0 {
 		rows = min(rows, node.VisibleRows)
 	}
-	pt.p.lastVisibleRows = max(rows, 1)
+	pt.p.setWindowRows(fi, rows)
 	if len(vis) == 0 {
 		pt.g.Put(x, y, x+wd, space.End("(empty)", wd), pt.p.chrome.Muted)
 		return

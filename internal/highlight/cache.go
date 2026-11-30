@@ -14,11 +14,12 @@ import (
 // the caret or the viewport lexes nothing. A document
 // that is too big to lex per keystroke, and a large document, is lexed in windows
 // of lines instead, kept by the version of its text (spans_large.go). A document
-// switch, or a change of its language, starts a new lexer. The cache is used on the
+// switch, or a change of its language or path, starts a new lexer. The cache is used on the
 // UI goroutine only.
 type Cache struct {
 	doc   *document.Document // the document the lexer belongs to
 	lang  string             // the language the lexer was chosen for, as set with Set Language
+	path  string             // the path of the document the lexer was chosen for
 	plain bool               // no lexer matched the document: no spans
 	// headDetected says the lexer was chosen with the head of the document. A
 	// windowed remote large document whose first window has not arrived is detected
@@ -94,14 +95,15 @@ func (c *Cache) LineSpans(doc *document.Document, i int) []syntax.Span {
 }
 
 // useLexer starts a new lexer when the cache is used for another document, or when
-// the language of the document changed.
+// the language or the path (Save As, a rename) of the document changed.
 func (c *Cache) useLexer(doc *document.Document) {
 	headLoaded := doc.LineLoaded(0)
-	if c.doc == doc && c.lang == doc.Language() && (c.headDetected || !headLoaded) {
+	if c.doc == doc && c.lang == doc.Language() && c.path == doc.Path && (c.headDetected || !headLoaded) {
 		return
 	}
 	c.doc = doc
 	c.lang = doc.Language()
+	c.path = doc.Path
 	c.valid = false
 	c.large = largeSpans{}
 	c.segs = nil

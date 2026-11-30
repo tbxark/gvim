@@ -138,6 +138,7 @@ type lspPort struct {
 	// completionTokens maps a completion item's ResolveToken to the request that
 	// fills its lazy fields (completionItem/resolve, auto-imports). A token belongs
 	// to the most recent completion request: a new request replaces the table.
+	// completionSeq numbers the tokens across requests, so a token is never reused.
 	completionTokens map[int]completionResolve
 	completionSeq    int
 	// wsPull caches the workspace/diagnostic answer: the pull is throttled and
@@ -550,9 +551,10 @@ func (p *lspPort) Completion(path string, at buffer.Pos) ([]tui.CompletionItem, 
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), lspRequestTimeout)
 	defer cancel()
+	// A new request replaces the table, but the sequence goes on: a token of an older
+	// popup is then unknown rather than another request's item.
 	p.mu.Lock()
 	p.completionTokens = make(map[int]completionResolve)
-	p.completionSeq = 0
 	p.mu.Unlock()
 	docURI := lsp.PathURI(path)
 	pos := rec.lines.toLSP(at)
@@ -1455,7 +1457,7 @@ func (p *lspPort) handles(path string, feature manager.Feature) ([]*manager.Hand
 		}
 	}
 	if len(hs) == 0 {
-		return nil, rec, fmt.Errorf("lsp: no running server serves %s for %s", feature, rec.lang)
+		return nil, rec, fmt.Errorf("%w: no running server serves %s for %s", tui.ErrLSPUnsupported, feature, rec.lang)
 	}
 	return hs, rec, nil
 }

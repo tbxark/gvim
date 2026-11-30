@@ -68,7 +68,7 @@ func TestStickyScrollPaintsHeader(t *testing.T) {
 	p := split.Pane{
 		X: 0, Y: 1, W: 80, H: 20, Top: 2,
 	}
-	m.paintStickyScroll(g, p, doc)
+	m.paintStickyWith(g, p, doc, m.paneGeometry(p, doc))
 	row := g.Plain()[1]
 	if !strings.Contains(row, "func MyFunction()") {
 		t.Fatalf("row 1 = %q, want sticky header containing 'func MyFunction()'", row)
@@ -77,7 +77,7 @@ func TestStickyScrollPaintsHeader(t *testing.T) {
 	// When toggled off, sticky scroll paints nothing
 	m.stickyScroll = false
 	g2 := grid.New(80, 24)
-	m.paintStickyScroll(g2, p, doc)
+	m.paintStickyWith(g2, p, doc, m.paneGeometry(p, doc))
 	row2 := g2.Plain()[1]
 	if strings.Contains(row2, "func MyFunction()") {
 		t.Fatalf("row 1 = %q, want empty when sticky scroll is disabled", row2)
@@ -106,7 +106,7 @@ func TestStickyScrollGutterAlignmentAndSyntax(t *testing.T) {
 		},
 	}
 	p := split.Pane{X: 0, Y: 1, W: 80, H: 20, Top: 2}
-	m.paintStickyScroll(g, p, doc)
+	m.paintStickyWith(g, p, doc, m.paneGeometry(p, doc))
 	row := g.Plain()[1]
 	if !strings.HasPrefix(row, "  1 │     func MyFunction() {") {
 		t.Fatalf("sticky row = %q, want gutter aligned and tab expanded", row)
@@ -706,7 +706,7 @@ func TestStickyScrollSuppressedAtTopComparingAndUsesPlugFolds(t *testing.T) {
 		}},
 	}
 	g := grid.New(80, 24)
-	m.paintStickyScroll(g, p, plain)
+	m.paintStickyWith(g, p, plain, m.paneGeometry(p, plain))
 	row := g.Plain()[1]
 	if strings.ContainsRune(row, '\u202E') || !strings.Contains(row, "1 │   plugFold() {") {
 		t.Fatalf("sticky plugin fold row = %q, want TabSize=2 + cleaned Cf rune", row)

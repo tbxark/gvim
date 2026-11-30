@@ -3,6 +3,7 @@ package editor
 import (
 	"errors"
 	"github.com/tbxark/gvim/document"
+	"os"
 	"testing"
 )
 
@@ -21,7 +22,20 @@ func TestSaveResultWritten(t *testing.T) {
 	if len(ok) != 1 {
 		t.Fatalf("PlanSave ran %d jobs, want 1", len(ok))
 	}
-	failed := document.SaveResult{Job: ok[0].Job}.WithErr(errors.New("disk full"))
+	// A file changed on disk after the plan is not written.
+	other, otherPath := openForAutoSave(t, "abc\n")
+	typeIntoDoc(t, other, "x")
+	stale, err := other.PlanSave()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(otherPath, []byte("changed elsewhere\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	failed := stale.Run()[0]
+	if !errors.Is(failed.Err(), document.ErrChangedOnDisk) {
+		t.Fatalf("the stale save err = %v, want ErrChangedOnDisk", failed.Err())
+	}
 	skipped := document.SaveResult{Job: ok[0].Job, Skipped: true}
 	tests := []struct {
 		Name     string

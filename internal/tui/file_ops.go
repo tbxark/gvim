@@ -868,7 +868,7 @@ func (m *Model) fileDone(r fileResultMsg) tea.Cmd {
 			m.forgetClipboard(job.path)
 		}
 	case jobTrash:
-		if err := m.ops.CloseDeleted(job.path); err != nil {
+		if err := m.closeDeleted(job.path); err != nil {
 			m.notice = err.Error()
 		}
 		m.forgetClipboard(job.path)
@@ -939,4 +939,23 @@ func (m *Model) reveal(path string) {
 	if err := revealPath(path); err != nil {
 		m.notice = err.Error()
 	}
+}
+
+// closeDeleted closes the open tabs of a trashed path through the port. The port closes
+// them without the root, so each tab whose file is no longer open updates the leaves as
+// closeTab does, the highest index first, and the other panes keep their tabs instead
+// of the splits collapsing. A tab's path is unique among the tabs.
+func (m *Model) closeDeleted(path string) error {
+	before := m.ed.Tabs()
+	err := m.ops.CloseDeleted(path)
+	open := make(map[string]bool, len(before))
+	for _, t := range m.ed.Tabs() {
+		open[t.Path] = true
+	}
+	for i := len(before) - 1; i >= 0; i-- {
+		if p := before[i].Path; p != "" && !open[p] {
+			m.tabRemoved(i)
+		}
+	}
+	return err
 }

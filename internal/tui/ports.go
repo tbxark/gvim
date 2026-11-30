@@ -645,15 +645,15 @@ type Dialogs interface {
 }
 
 // MarkdownTOC is the Contents sidebar section's configuration: whether the
-// bundled markdown_toc feature is enabled, and its settings. The settings are
-// the plugins.markdown_toc.settings keys; sidebar.ParseSettings reads them.
+// section is enabled, and its settings. The app reads them from the config's
+// contents.* keys (internal/app/markdown_toc.go).
 type MarkdownTOC struct {
 	Enabled  bool
 	Settings sidebar.Settings
 }
 
-// DefaultMarkdownTOC is the configuration for a config with no
-// plugins.markdown_toc entry: enabled, with Fresh's defaults.
+// DefaultMarkdownTOC is the configuration for a config with no contents
+// section: enabled, with Fresh's defaults.
 func DefaultMarkdownTOC() MarkdownTOC {
 	return MarkdownTOC{Enabled: true, Settings: sidebar.DefaultSettings()}
 }
@@ -729,9 +729,8 @@ type Deps struct {
 	Commands []commands.Entry
 	Ops      FileOps    // nil: the explorer's file operations are not offered
 	LSP      LSPSession // nil disables the language-server features
-	// MarkdownTOC configures the Contents sidebar section from the
-	// plugins.markdown_toc entry of the config. Nil enables it with the
-	// defaults, as the bundled plugin is on out of the box.
+	// MarkdownTOC configures the Contents sidebar section from the config's
+	// contents section. Nil enables it with the defaults.
 	MarkdownTOC *MarkdownTOC
 	Keys        Keymap
 	Theme       theme.Theme

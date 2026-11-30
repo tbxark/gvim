@@ -102,7 +102,7 @@ func (p *Panel) HandleKey(k Key) Result {
 		case "enter", "space":
 			return p.activate()
 		}
-		return p.moveSelection(keyDelta(k, p.lastVisibleRows))
+		return p.moveSelection(keyDelta(k, p.focusables[p.focus].rows))
 	case pluginapi.WidgetTree:
 		switch k.Name {
 		case "enter", "space":
@@ -112,7 +112,7 @@ func (p *Panel) HandleKey(k Key) Result {
 		case "right":
 			return p.foldFocused(true)
 		}
-		return p.moveSelection(keyDelta(k, p.lastVisibleRows))
+		return p.moveSelection(keyDelta(k, p.focusables[p.focus].rows))
 	}
 	if res, ok := p.pageScrollKey(k); ok {
 		return res

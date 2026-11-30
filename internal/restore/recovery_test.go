@@ -81,6 +81,51 @@ func TestRecoveryWriterStashesOnlyUnsavedTextOnce(t *testing.T) {
 	}
 }
 
+// TestRecoveryWritesPlannedConcurrentlyKeepTheCopyWhole checks writes planned before an
+// earlier one ran (a tick still writing when exit plans its own) cannot leave the copy
+// naming a stash another write removed, and a stale write cannot replace a newer copy.
+func TestRecoveryWritesPlannedConcurrentlyKeepTheCopyWhole(t *testing.T) {
+	tests := []struct {
+		name  string
+		order []int // the order the planned writes run in
+	}{
+		{"in plan order", []int{0, 1, 2}},
+		{"newest first", []int{0, 2, 1}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			a := filepath.Join(dir, "a.txt")
+			apptest.Must(t, os.WriteFile(a, []byte("one\n"), 0o644))
+			rec := filepath.Join(dir, "recovery")
+			ed := apptest.NewSessionEditor()
+			apptest.Must(t, ed.OpenFile(a))
+			ed.Do("insert_char", map[string]any{"text": "Z"})
+			w := NewRecoveryWriter(ed, rec)
+			// writes[0] is a tick write still running when the next tick plans (nothing
+			// written yet, so writes[1] stashes the text again); writes[2] is the exit
+			// write planned after writes[0] finished, which reuses its stash.
+			writes := []func() error{w.Plan(), w.Plan()}
+			apptest.Must(t, writes[0]())
+			writes = append(writes, w.Plan())
+			for _, i := range tt.order[1:] {
+				apptest.Must(t, writes[i]())
+			}
+			s, ok, err := session.Load(rec)
+			if err != nil || !ok || len(s.Files) != 1 {
+				t.Fatalf("recovery session = %+v, %v, %v", s, ok, err)
+			}
+			data, err := os.ReadFile(filepath.Join(rec, s.Files[0].StashFile))
+			if err != nil || string(data) != "Zone\n" {
+				t.Fatalf("stash %q = %q, %v; want the unsaved text", s.Files[0].StashFile, data, err)
+			}
+			if stashes := apptest.StashFiles(t, rec); len(stashes) != 1 {
+				t.Fatalf("stashes = %v, want only the referenced one", stashes)
+			}
+		})
+	}
+}
+
 func TestRecoveryKeepsUntitledTextAndCursors(t *testing.T) {
 	dir := t.TempDir()
 	rec := filepath.Join(dir, "recovery")

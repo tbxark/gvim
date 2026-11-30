@@ -144,7 +144,7 @@ func TestApplyIndexDropsStaleResults(t *testing.T) {
 	t.Run("tab closed", func(t *testing.T) {
 		t.Parallel()
 		e, d := openLarge(t, largeOptions(), lineText(400))
-		e.docs = append(e.docs, document.NewDocument("", "other"))
+		e.addDoc(document.NewDocument("", "other"))
 		job, _ := e.PlanIndex()
 		res := job.Run(context.Background())
 		if err := e.CloseTab(0, true); err != nil {

@@ -139,7 +139,7 @@ func (s *Store) flushDoc(doc uint64) {
 			s.perOwner[g.owner] -= n
 		}
 	}
-	d.windows = nil
+	d.windows, d.rows = nil, rowsUnknown
 	s.tidy(doc)
 }
 

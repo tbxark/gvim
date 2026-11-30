@@ -62,7 +62,8 @@ func (m *Model) openEncodings(action, title string) {
 // encoding the chosen file should be read with, opens the file, then reloads it with
 // that encoding so the tab's codec and label are the chosen one. A large file falls
 // back to the normal auto-detect open: its read is windowed and the encoding chooser
-// would require loading it whole first.
+// would require loading it whole first. So does a remote file, which has no reload with
+// an encoding.
 func (m *Model) askOpenWithEncoding(path string, line, col int) {
 	rows := []list.Row{}
 	for _, c := range document.EncodingChoices() {
@@ -70,9 +71,12 @@ func (m *Model) askOpenWithEncoding(path string, line, col int) {
 	}
 	v := list.New("Open with Encoding", rows, m.listChrome(), func(v *list.View, r list.Row) tea.Cmd {
 		v.Close()
-		if pc, ok := m.ed.(pathClassifier); ok && pc.IsLargePath(path) {
+		if pc, ok := m.ed.(pathClassifier); ok && pc.NeedsAsyncLoad(path) {
 			cmd := m.openFileCmd(path, false, line, col)
-			m.notice = "Encoding selection is not available for a large file; opened with auto-detection"
+			m.notice = "Encoding selection is not available for a remote file; opened with auto-detection"
+			if pc.IsLargePath(path) {
+				m.notice = "Encoding selection is not available for a large file; opened with auto-detection"
+			}
 			m.focusEditor()
 			return cmd
 		}

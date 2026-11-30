@@ -67,11 +67,10 @@ func (m *Model) findLineHighlights() func(line int) []search.Highlight {
 }
 
 // findMatchCache is the matches of the last highlight search and what they were found
-// for: the document (tab and name), its text version, the query and the search range.
+// for: the document, its text version, the query and the search range.
 type findMatchCache struct {
 	ok      bool
-	tab     int
-	name    string
+	doc     docKey
 	version uint64
 	query   search.Query
 	limited bool
@@ -81,19 +80,19 @@ type findMatchCache struct {
 
 // cachedFindMatches is h.Find(q) for the active document, kept while the document text,
 // the query and the search range stay as they were: the highlights are asked for on every
-// frame while the find bar is open, and searching the whole document each time is wasted
-// work. A document without a version is always searched. Only a successful search is kept.
+// frame while the find bar is open, and F3 and the find-selection keys on every press, and
+// searching the whole document each time is wasted work. A document without a version is always searched. Only a successful search is kept.
 func (m *Model) cachedFindMatches(h findHost, doc Document, q search.Query) ([]search.Match, error) {
 	v, versioned := doc.(versionedDoc)
 	if !versioned {
 		return h.Find(q)
 	}
-	key := findMatchCache{ok: true, tab: m.activeTab(), name: doc.Name(), version: v.Version(), query: q}
+	key := findMatchCache{ok: true, doc: m.activeDocKey(doc), version: v.Version(), query: q}
 	if r, ok := m.ed.(searchRanger); ok {
 		key.rng, key.limited = r.SearchRange()
 	}
 	c := &m.findMatches
-	if c.ok && c.tab == key.tab && c.name == key.name && c.version == key.version &&
+	if c.ok && c.doc == key.doc && c.version == key.version &&
 		c.query == key.query && c.limited == key.limited && c.rng == key.rng {
 		return c.matches, nil
 	}

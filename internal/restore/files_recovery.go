@@ -26,14 +26,22 @@ func RecoveryPath(dir string) string {
 // RecoveryWriter keeps a copy of the unsaved text of the open documents in a directory,
 // as a session with one stash file for each document. It is the hot-exit copy that
 // RecoverFromCrash reads after a crash. Plan runs on the editor's goroutine and the
-// function it returns does the writes, so the editor is not read from a command.
+// function it returns does the writes, so the editor is not read from a command. The
+// write functions may run on other goroutines (a tick's command, the exit path): they
+// are serialized, and one planned before a write that already ran does nothing.
 type RecoveryWriter struct {
 	ed  *editor.Editor
 	dir string
 
-	mu    sync.Mutex
-	last  map[*document.Document]stashed // what the last write holds for each document
-	wrote bool                           // the directory holds a session with files
+	mu      sync.Mutex
+	last    map[*document.Document]stashed // what the last write holds for each document
+	wrote   bool                           // the directory holds a session with files
+	planned uint64                         // the sequence number of the newest plan
+
+	// writeMu is held for the whole of one write, so two writes never interleave their
+	// stash files and session saves. written is the newest plan written (under writeMu).
+	writeMu sync.Mutex
+	written uint64
 }
 
 // stashed is the stash file that holds the text of a document at version ver of buffer buf.
@@ -54,7 +62,8 @@ func NewRecoveryWriter(ed *editor.Editor, dir string) *RecoveryWriter {
 // them. A document whose text has not changed since the last write keeps its stash
 // file, so a quiet editor writes nothing but a small session file, and an editor with
 // nothing unsaved writes nothing at all. When the last unsaved document is saved, the
-// function empties the copy.
+// function empties the copy. Whether a stash file is reused is decided again when the
+// function runs, against what the writes before it left.
 func (w *RecoveryWriter) Plan() func() error {
 	type entry struct {
 		doc     *document.Document
@@ -126,11 +135,30 @@ func (w *RecoveryWriter) Plan() func() error {
 		}
 	}
 	idle := len(entries) == 0 && !w.wrote
+	w.planned++
+	seq := w.planned
 	w.mu.Unlock()
 	if idle {
 		return func() error { return nil }
 	}
 	return func() error {
+		w.writeMu.Lock()
+		defer w.writeMu.Unlock()
+		if seq < w.written {
+			// A newer plan's copy is on disk already: this older text must not replace it.
+			return nil
+		}
+		w.mu.Lock()
+		for i := range entries {
+			// A write that ran since the plan may have replaced (and removed) the stash
+			// this entry meant to reuse; take the stash that now holds the same text.
+			if e := &entries[i]; e.name != "" {
+				if prev, ok := w.last[e.doc]; ok && prev.buf == e.buf && prev.ver == e.ver {
+					e.name = prev.name
+				}
+			}
+		}
+		w.mu.Unlock()
 		var files []session.FileState
 		var created []string
 		last := make(map[*document.Document]stashed, len(entries))
@@ -169,6 +197,7 @@ func (w *RecoveryWriter) Plan() func() error {
 		w.mu.Lock()
 		w.last, w.wrote = last, len(files) > 0
 		w.mu.Unlock()
+		w.written = seq
 		return nil
 	}
 }

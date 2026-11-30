@@ -417,3 +417,49 @@ func TestRemoveManyIsFast(t *testing.T) {
 		t.Fatal("the store is not empty")
 	}
 }
+
+// TestHasRows checks HasRows answers whether a document holds an item that inserts display
+// rows, and follows the items as they are added and removed.
+func TestHasRows(t *testing.T) {
+	tests := []struct {
+		name  string
+		items []Item
+		want  bool
+	}{
+		{"none", nil, false},
+		{"other kinds", []Item{hl(0, 0, 0, 2), lineItem(Line, 1), lineItem(EOL, 2)}, false},
+		{"virtual line above", []Item{hl(0, 0, 0, 2), lineItem(VirtualLineAbove, 3)}, true},
+		{"virtual line below", []Item{lineItem(VirtualLineBelow, 0)}, true},
+		{"soft break", []Item{{Kind: SoftBreak, FromLine: 1, FromCol: 2}}, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := New()
+			if err := s.Set(1, "p", "ns", tt.items); err != nil {
+				t.Fatal(err)
+			}
+			if got := s.HasRows(1); got != tt.want {
+				t.Fatalf("HasRows = %v, want %v", got, tt.want)
+			}
+			if s.HasRows(2) {
+				t.Fatal("a document without items has rows")
+			}
+		})
+	}
+	s := New()
+	_ = s.Set(1, "p", "a", []Item{hl(0, 0, 0, 2)})
+	if s.HasRows(1) {
+		t.Fatal("HasRows before the virtual line")
+	}
+	id, err := s.Add(1, "p", "b", lineItem(VirtualLineBelow, 4))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !s.HasRows(1) {
+		t.Fatal("HasRows missed the added virtual line")
+	}
+	s.Remove(1, "p", "b", id)
+	if s.HasRows(1) {
+		t.Fatal("HasRows kept the removed virtual line")
+	}
+}

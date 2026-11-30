@@ -280,7 +280,6 @@ func (b *runtimeBuild) wireRootDeps() {
 		Preview:        previewReader{},
 		ProjectSearch:  b.projSearch,
 		ProjectReplace: b.projSearch,
-		GitGrep:        gitGrep{spawnEnv: b.envProvider.Overlay},
 		Git:            uiadapter.GitStatus{},
 		OpenURL:        openURL,
 		Watch:          b.events,

@@ -507,8 +507,11 @@ func (p Pane) newFrame(w, h int) (frame, bool) {
 		}
 	}
 	f.placeHorizontal(p.Left, h)
-	// The vertical overflow counts the text rows left after the horizontal bar.
-	f.overflow = f.visibleCount()+f.fillRows() > f.h || (f.display > f.lines && f.display > f.h)
+	// The vertical overflow counts the text rows left after the horizontal bar. Lines that
+	// fit can still overflow by their wrapped or inserted rows; then the frame is scrolled,
+	// or its last page does not start at the first line (a walk of at most f.h lines).
+	f.overflow = f.visibleCount()+f.fillRows() > f.h || (f.display > f.lines && f.display > f.h) ||
+		(f.rowsVary() && (f.top > 0 || f.topRow > 0 || f.lastPageTop() > 0))
 	return f, true
 }
 
@@ -1511,62 +1514,53 @@ func (p Pane) PosAt(w, h, x, y int) buffer.Pos {
 
 // ScrollTopFor returns the first visible line that centers the scrollbar thumb
 // on body row row. It is the target of a track press, and of a thumb drag when
-// the caller passes the row where the thumb's centre should go.
+// the caller passes the row where the thumb's centre should go. h is the track: the
+// pane's text rows, without the horizontal bar. It inverts the thumb the pane paints
+// (frame.thumb), so the first row is the top of the document and the last row its
+// last page.
 func (p Pane) ScrollTopFor(w, h, row int) int {
-	if p.Doc == nil || h <= 0 {
+	f, ok := p.newFrame(w, h)
+	if !ok {
 		return 0
 	}
-	if f, ok := p.newFrame(w, h); ok && f.wrapped() {
-		// With wrap a line is several rows, so the last page starts at the line whose
-		// rows to the end just fill the body, not at lines-h.
-		maxTop := f.lastPageTop()
-		_, length := space.ThumbMax(f.display, f.h, 0, maxTop)
-		if span := f.h - length; maxTop > 0 && span > 0 {
-			pos := min(max(row-length/2, 0), span)
-			return min((pos*maxTop+span/2)/span, maxTop)
-		}
-		return 0
-	}
-	lines := max(p.Doc.LineCount(), 1)
-	display := max(DisplayLines(p.Doc), lines)
-	rows := p.Fillers.Total(lines) // the text rows: the lines, and the fillers between them
-	if p.Fillers != nil {
-		display = rows
-	}
-	_, length := space.Thumb(display, h, 0)
-	if h == length {
-		return 0
-	}
-	pos := min(max(row-length/2, 0), h-length)
-	// The thumb's start runs over 0..h-length as the top runs over 0..display-h, so
-	// the last body row maps to the last page.
-	span := h - length
-	top := (pos*(display-h) + span/2) / span
-	if p.Fillers != nil {
+	f.h = h // the frame would take a row of the track for a horizontal bar
+	if f.fill != nil {
 		// The top is a row; the pane's top is the line whose block holds it.
-		line, _ := p.Fillers.LineAt(lines, min(top, max(rows-h, 0)))
+		total := f.fill.Total(f.lines)
+		line, _ := f.fill.LineAt(f.lines, space.TopAt(row, total, f.h, total-f.h))
 		return line
 	}
-	return min(top, max(lines-h, 0))
+	if total, _, ok := f.rowTotals(); ok && total > f.h {
+		return f.lineAtRow(space.TopAt(row, total, f.h, f.lastPageRow(total)))
+	}
+	if f.rowsVary() {
+		return space.TopAt(row, f.display, f.h, f.lastPageTop())
+	}
+	return min(space.TopAt(row, f.display, f.h, f.display-f.h), max(f.lines-f.h, 0))
 }
+
+// countedRowsMax is the most lines whose display rows the scrollbar counts on every frame.
+// Past it a document with inserted rows gets a thumb that maps lines, like a wrapping one:
+// counting would lay out, and ask the hooks about, every line of the document per frame.
+const countedRowsMax = 2000
 
 // thumb is the scrollbar thumb of the frame: its first body row and length.
 //
 // Inserted rows (virtual lines, soft breaks, page-view border rows) make a document
-// taller than its lines, so with them the thumb scales by display rows: its length and
-// start come from the frame's row count, matching what the painter actually shows. A
-// large or windowed document keeps the line-based thumb (counting every row would read
-// the whole document on each frame), and so does a document without inserted rows.
+// taller than its lines, so with them the thumb of a document of up to countedRowsMax
+// lines scales by display rows: its length and start come from the frame's row count,
+// matching what the painter actually shows. So does the thumb of wrapped lines that all
+// fit the body, whose line count would fill the track. Any other document whose rows
+// vary keeps a line-based thumb whose last page is lastPageTop, and a document without
+// inserted rows or wrap the plain line-based one.
 func (f frame) thumb() (start, length int) {
 	if f.fill != nil {
 		return space.Thumb(f.fill.Total(f.lines), f.h, f.fill.BlockStart(f.top)+f.topRow)
 	}
-	if f.insertedRows() && !isLarge(f.doc) && f.win == nil {
-		if total, before, ok := f.rowTotals(); ok && total > f.h {
-			return space.ThumbMax(total, f.h, before, total-f.h)
-		}
+	if total, before, ok := f.rowTotals(); ok && total > f.h {
+		return space.ThumbMax(total, f.h, before, f.lastPageRow(total))
 	}
-	if f.wrapped() {
+	if f.rowsVary() {
 		return space.ThumbMax(f.display, f.h, f.top, f.lastPageTop())
 	}
 	return space.Thumb(f.display, f.h, f.top)
@@ -1578,12 +1572,21 @@ func (f frame) insertedRows() bool {
 	return f.extras != nil || (f.pageExtras != nil && f.pageOn) || f.soft != nil
 }
 
+// countsRows reports whether the scrollbar counts the display rows of the frame (see
+// thumb). A large or windowed document, or one with fillers, never does.
+func (f frame) countsRows() bool {
+	if isLarge(f.doc) || f.win != nil || f.fill != nil {
+		return false
+	}
+	return (f.insertedRows() && f.lines <= countedRowsMax) || (f.wrap && f.lines <= f.h)
+}
+
 // rowTotals is the number of display rows of the whole document, counting the inserted
 // rows, and the number above the frame's first visible row (the rows of the lines above
 // the top line, plus topRow rows of the top line itself), both from one pass over the
-// visible lines. ok is false when the count is not cheap (a large or windowed document).
+// visible lines. ok is false when the frame does not count rows (countsRows).
 func (f frame) rowTotals() (total, before int, ok bool) {
-	if isLarge(f.doc) || f.win != nil {
+	if !f.countsRows() {
 		return 0, 0, false
 	}
 	for i := 0; i < f.lines; i = f.next(i) {
@@ -1596,10 +1599,33 @@ func (f frame) rowTotals() (total, before int, ok bool) {
 	return total, before + max(f.topRow, 0), true
 }
 
-// wrapped reports whether the scrollbar maps the wrapped rows of the lines: wrap is on
-// and the document is whole in memory, with no fillers.
-func (f frame) wrapped() bool {
-	return f.wrap && f.fill == nil && f.display == f.lines
+// lastPageRow is the display row where the last page starts, of total rows: the rows
+// above lastPageTop. A thumb that counts rows rests on the bottom of the track there.
+func (f frame) lastPageRow(total int) int {
+	tail := 0
+	for i := f.lastPageTop(); i < f.lines; i = f.next(i) {
+		tail += f.rowCount(i)
+	}
+	return total - tail
+}
+
+// lineAtRow returns the line whose display rows hold row target of the document, counted
+// as rowTotals counts them.
+func (f frame) lineAtRow(target int) int {
+	row := 0
+	for i := 0; i < f.lines; i = f.next(i) {
+		row += f.rowCount(i)
+		if row > target {
+			return i
+		}
+	}
+	return f.visibleAtOrAbove(f.lines - 1)
+}
+
+// rowsVary reports whether the scrollbar maps lines whose display rows vary in number:
+// wrap is on or rows are inserted, and the document is whole in memory, with no fillers.
+func (f frame) rowsVary() bool {
+	return (f.wrap || f.insertedRows()) && f.fill == nil && f.display == f.lines
 }
 
 // lastPageTop is the first line of the last page in a wrapping frame: the line from

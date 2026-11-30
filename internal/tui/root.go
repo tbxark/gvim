@@ -20,6 +20,7 @@ import (
 type rootState struct {
 	ports    RootPorts
 	gitMarks map[string]rune // the explorer's status letters, keyed by absolute path
+	git      gitRead         // the running git status read; see git.go
 	macro    macroState
 	// lastGrep is the last Live Grep session's controls: query, modes and scopes,
 	// captured when the palette closes. Resume restores them and searches again;
@@ -93,8 +94,7 @@ func (m *Model) rootMessage(msg tea.Msg) (tea.Cmd, bool) {
 	case completionAutoMsg:
 		return m.autoCompletionDue(msg), true
 	case gitStatusMsg:
-		m.applyGitStatus(msg)
-		return nil, true
+		return m.applyGitStatus(msg), true
 	case autoSaveTickMsg:
 		return m.autoSaveTick(), true
 	case autoSaveDoneMsg:

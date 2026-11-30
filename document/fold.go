@@ -96,10 +96,6 @@ func (d *Document) SetOutlineFolds(ranges []fold.Range, textVersion uint64) {
 	d.foldMemo.Ok = false
 }
 
-// OutlineFolds returns a copy of the outline ranges last given, whether or not the
-// text still has the version they were computed from.
-func (d *Document) OutlineFolds() []fold.Range { return slices.Clone(d.outlineFolds) }
-
 // currentOutlineFolds is the outline source's ranges as Folds uses them: nothing
 // when the source gave none, or when the text changed since they were computed.
 func (d *Document) currentOutlineFolds() []fold.Range {
@@ -160,7 +156,38 @@ func (m *foldMemo) findRanges() []fold.Range {
 // Folded reports whether the fold that starts at line is collapsed. It does not
 // check that a fold starts there.
 func (d *Document) Folded(line int) bool {
+	d.syncFolded()
 	return d.folded[line]
+}
+
+// syncFolded moves the collapsed folds with the edits made since they were last
+// placed, so a fold stays on its start line when lines are added or taken out above
+// it. A fold whose start line was taken out is dropped, and so are all of them when
+// the buffer no longer knows the edits. A buffer that replaced the one the folds
+// were placed in keeps them where they are.
+func (d *Document) syncFolded() {
+	b := d.Buffer
+	if b == nil {
+		return
+	}
+	serial := b.EditSerial()
+	if d.foldedBuf == b && d.foldedSerial == serial {
+		return
+	}
+	if d.foldedBuf == b && len(d.folded) > 0 {
+		move, ok := b.LinesMovedSince(d.foldedSerial)
+		moved := make(map[int]bool, len(d.folded))
+		for line, on := range d.folded {
+			if !ok || !on {
+				continue
+			}
+			if to, kept := move(line); kept {
+				moved[to] = true
+			}
+		}
+		d.folded = moved
+	}
+	d.foldedBuf, d.foldedSerial = b, serial
 }
 
 // Hidden reports whether line is hidden by a collapsed fold. The start line of a
@@ -173,6 +200,7 @@ func (d *Document) Hidden(line, tabWidth int) bool {
 // hidingFold returns the outermost collapsed fold that hides line. Folds are
 // ordered by start line, and folds nest, so the first match is the outermost.
 func (d *Document) hidingFold(line, tabWidth int) (fold.Range, bool) {
+	d.syncFolded()
 	if len(d.folded) == 0 {
 		return fold.Range{}, false
 	}
@@ -200,6 +228,7 @@ func (d *Document) hidingIn(ranges []fold.Range, line int) (fold.Range, bool) {
 // runs to the end of the text keeps a downward caret at its start. Carets that
 // meet after the move are merged.
 func (d *Document) RevealCarets(from, tabWidth int) {
+	d.syncFolded()
 	if len(d.folded) == 0 {
 		return
 	}

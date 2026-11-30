@@ -131,33 +131,7 @@ func (m *Model) lspHoverSilent(path string, at buffer.Pos, text string) {
 	if !m.view.mouseHover || !m.view.mouseCapture || len(m.overlays) > 0 || m.menu.IsOpen() || (m.hover.seq > 0 && !m.hover.active) {
 		return
 	}
-	diags := m.diagsAt(path, at)
-	if strings.TrimSpace(text) == "" && len(diags) == 0 {
-		return
-	}
-	var items []popup.Item
-	width := popup.TextWidth(m.width)
-	add := func(line string) {
-		for _, row := range space.Wrap(line, width, len(line)+1) {
-			items = append(items, popup.Item{Label: row})
-		}
-	}
-	for _, d := range diags {
-		for i, line := range strings.Split(strings.TrimSpace(d.Message), "\n") {
-			if i == 0 {
-				line = diagText(Diagnostic{Severity: d.Severity, Source: d.Source, Message: line})
-			}
-			add(line)
-		}
-	}
-	if strings.TrimSpace(text) != "" {
-		if len(diags) > 0 {
-			items = append(items, popup.Item{Label: ""})
-		}
-		for line := range strings.SplitSeq(text, "\n") {
-			add(line)
-		}
-	}
+	items := m.lspHoverItems(path, at, text)
 	if len(items) == 0 {
 		return
 	}

@@ -655,10 +655,24 @@ func inConfigFile(cfg config.Config, key string, err error) error {
 }
 
 // resolveRoot returns the absolute explorer root. An empty dir means the
-// current directory. Otherwise dir is opened as a workspace and recorded in
-// the recent list. A failure to record it is a warning on stderr, and the
-// root is still used.
+// current directory. It does not touch the recent list: the pre-launch checks
+// (daemon refusal, auto-attach, the daemon name) use it, and only the build
+// records the launch, through openRoot.
 func resolveRoot(dir string) (string, error) {
+	if dir == "" {
+		return os.Getwd()
+	}
+	r, err := workspace.Open(dir)
+	if err != nil {
+		return "", err
+	}
+	return r.Path(), nil
+}
+
+// openRoot is resolveRoot for the runtime build: a named dir is also recorded in
+// the recent list. A failure to record it is a warning on stderr, and the root is
+// still used.
+func openRoot(dir string) (string, error) {
 	if dir == "" {
 		return os.Getwd()
 	}

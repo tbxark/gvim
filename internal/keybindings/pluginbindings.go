@@ -138,10 +138,3 @@ func splitChord(c string) (key string, mods []string) {
 	parts := strings.Split(c, "+")
 	return parts[len(parts)-1], append([]string{}, parts[:len(parts)-1]...)
 }
-
-// ChordSteps splits a chord of the plugin API ("ctrl+shift+f", or "g g" for a sequence)
-// into the key and modifiers of each step in the keymap file schema, and returns the
-// canonical spelling of the whole chord.
-func ChordSteps(chord string) (steps []map[string]any, canon string, err error) {
-	return chordSteps(chord)
-}

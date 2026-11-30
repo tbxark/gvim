@@ -17,7 +17,7 @@ import (
 	"github.com/tbxark/gvim/search"
 )
 
-// liveGrep is the palette's Grepper over the search package. It reads the project files
+// liveGrep is the palette's (cancellable) Grepper over the search package. It reads the project files
 // one at a time, within pluginhost's grep limits (GrepMaxFiles, GrepMaxFileBytes), and searches each one with the query the
 // palette asked for. The open buffers' text comes in the request, so it needs no IO.
 // It is called from a tea.Cmd.
@@ -104,17 +104,25 @@ func (g *liveGrep) matchesCustom(rel string) bool {
 	return matchIgnoreMatcher(g.customIgnoreMatcher(), rel)
 }
 
-// Search returns at most req.Limit hits of req.Text, one per matching line: the file
+// Search implements palette.Grepper: SearchContext with a context that is never canceled.
+func (g *liveGrep) Search(req palette.GrepRequest) ([]palette.GrepHit, error) {
+	res, err := g.SearchContext(context.Background(), req)
+	return res.Hits, err
+}
+
+// SearchContext implements palette.ContextGrepper. It returns at most req.Limit hits of
+// req.Text, one per matching line: the file
 // hits first, in file order, then the buffer hits in buffer order, then the terminal
 // transcript hits in dock-tab/line order. The query is matched with the modes of
 // req.Query. A regex that does not compile is an error, which the palette shows as a
 // message row. The files are relative to req.Root. A file that cannot be read is
 // skipped, and so is a file of skipFrom bytes or more. The terminal and buffer
 // snapshots come in the request: searching them is in-memory text work, never a PTY
-// or process read.
-func (g *liveGrep) Search(req palette.GrepRequest) ([]palette.GrepHit, error) {
+// or process read. Canceling ctx stops the ignored-scope walk and the file reads, and
+// returns ctx's error.
+func (g *liveGrep) SearchContext(ctx context.Context, req palette.GrepRequest) (palette.GrepResult, error) {
 	if req.Text == "" || req.Limit <= 0 {
-		return nil, nil
+		return palette.GrepResult{}, nil
 	}
 	q := search.Query{
 		Text:          req.Text,
@@ -126,7 +134,7 @@ func (g *liveGrep) Search(req palette.GrepRequest) ([]palette.GrepHit, error) {
 	// and the palette shows the error instead of no matches.
 	cq, err := search.CompileQuery(q)
 	if err != nil {
-		return nil, err
+		return palette.GrepResult{}, err
 	}
 	var hits []palette.GrepHit
 	if req.Sources.Files || req.Sources.Ignored {
@@ -135,7 +143,7 @@ func (g *liveGrep) Search(req palette.GrepRequest) ([]palette.GrepHit, error) {
 			// The ignored scope searches hidden and .gitignore-matched files too, which
 			// the file index does not list: the walk lists them, and its result is
 			// cached for the root.
-			files = g.ignoredFiles(req.Root)
+			files = g.ignoredFiles(ctx, req.Root)
 		}
 		if matcher := g.customIgnoreMatcher(); matcher != nil {
 			filtered := make([]string, 0, len(files))
@@ -146,7 +154,10 @@ func (g *liveGrep) Search(req palette.GrepRequest) ([]palette.GrepHit, error) {
 			}
 			files = filtered
 		}
-		hits = searchFiles(req.Root, files, cq, req.Limit, hits, g.skipFrom)
+		hits = searchFiles(ctx, req.Root, files, cq, req.Limit, hits, g.skipFrom)
+		if err := ctx.Err(); err != nil {
+			return palette.GrepResult{Hits: hits}, err
+		}
 	}
 	if len(hits) < req.Limit && req.Sources.Buffers {
 		hits = searchBuffers(req.Buffers, cq, req.Limit, hits)
@@ -154,12 +165,12 @@ func (g *liveGrep) Search(req palette.GrepRequest) ([]palette.GrepHit, error) {
 	if len(hits) < req.Limit && req.Sources.Terminals {
 		hits = searchTerminals(req.Terminals, cq, req.Limit, hits)
 	}
-	return hits, nil
+	return palette.GrepResult{Hits: hits}, nil
 }
 
 // searchFiles appends the hits of cq in the files of root to hits, in file order and one
-// per matching line, up to limit hits.
-func searchFiles(root string, files []string, cq *search.CompiledQuery, limit int, hits []palette.GrepHit, skipFrom int64) []palette.GrepHit {
+// per matching line, up to limit hits. It stops reading files once ctx is canceled.
+func searchFiles(ctx context.Context, root string, files []string, cq *search.CompiledQuery, limit int, hits []palette.GrepHit, skipFrom int64) []palette.GrepHit {
 	n := min(len(files), pluginhost.GrepMaxFiles)
 	if n <= 0 || len(hits) >= limit {
 		return hits
@@ -167,12 +178,12 @@ func searchFiles(root string, files []string, cq *search.CompiledQuery, limit in
 	workers := min(max(goruntime.NumCPU(), 1), 8)
 	if n <= 4 || limit-len(hits) <= 4 || workers <= 1 {
 		for i := range n {
-			if len(hits) >= limit {
+			if len(hits) >= limit || ctx.Err() != nil {
 				break
 			}
 			rel := files[i]
-			text, ok := pluginhost.ReadSearchable(filepath.Join(root, filepath.FromSlash(rel)), skipFrom)
-			if !ok {
+			text, skip := pluginhost.ReadSearchable(filepath.Join(root, filepath.FromSlash(rel)), skipFrom)
+			if skip != "" {
 				continue
 			}
 			hits = appendLineHitsText(text, cq, limit, hits, func(h palette.GrepHit) palette.GrepHit {
@@ -183,10 +194,10 @@ func searchFiles(root string, files []string, cq *search.CompiledQuery, limit in
 		return hits
 	}
 	need := limit - len(hits)
-	runOrderedPool(n, workers, nil, func(idx int, stop func() bool) []palette.GrepHit {
+	runOrderedPool(n, workers, func() bool { return ctx.Err() != nil }, func(idx int, stop func() bool) []palette.GrepHit {
 		rel := files[idx]
-		text, ok := pluginhost.ReadSearchable(filepath.Join(root, filepath.FromSlash(rel)), skipFrom)
-		if !ok || stop() {
+		text, skip := pluginhost.ReadSearchable(filepath.Join(root, filepath.FromSlash(rel)), skipFrom)
+		if skip != "" || stop() {
 			return nil
 		}
 		return appendLineHitsText(text, cq, need, nil, func(h palette.GrepHit) palette.GrepHit {
@@ -355,8 +366,9 @@ func terminalContextAfter(lines []string, index int) string {
 // ignoredFiles lists the files of root including the hidden and .gitignore-matched
 // ones, for the Ignored scope. The list stops at finder.MaxFiles and is cached for the
 // root last searched for ignoredWalkTTL, so typing in the palette does not walk the
-// tree on every key. A listing error gives the files found so far.
-func (g *liveGrep) ignoredFiles(root string) []string {
+// tree on every key. A listing error gives the files found so far; a walk canceled by ctx
+// is not cached.
+func (g *liveGrep) ignoredFiles(ctx context.Context, root string) []string {
 	g.mu.Lock()
 	if g.walkRoot == root && g.walkList != nil && time.Since(g.walkAt) < ignoredWalkTTL {
 		list := g.walkList
@@ -368,7 +380,7 @@ func (g *liveGrep) ignoredFiles(root string) []string {
 	// The walk runs without the lock, so a Settings reload that changes the filters is
 	// never queued behind a walk of the whole tree.
 	list := make([]string, 0, 1024)
-	_ = enumerateAll(context.Background(), root, finder.Options{
+	_ = enumerateAll(ctx, root, finder.Options{
 		ShowHidden:     true,
 		ShowIgnored:    true,
 		ScanExclusions: exclusions,
@@ -381,7 +393,7 @@ func (g *liveGrep) ignoredFiles(root string) []string {
 		return len(list) < finder.MaxFiles
 	})
 	g.mu.Lock()
-	if g.walkGen == gen {
+	if g.walkGen == gen && ctx.Err() == nil {
 		g.walkRoot, g.walkList, g.walkAt = root, list, time.Now()
 	}
 	g.mu.Unlock()

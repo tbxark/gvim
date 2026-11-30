@@ -20,14 +20,13 @@ func (e *Editor) ReplaceMatch(q search.Query, repl string, m search.Match) (stri
 	if d.LargeState() != nil {
 		return replaceMatchLarge(e, d, q, repl, m)
 	}
-	return search.Replace(d.Buffer, q, repl, m)
+	return search.ReplaceAt(d.Buffer, q, repl, m)
 }
 
-// replaceMatchLarge is ReplaceMatch for a large document. search.ReplaceAt reads only
-// the lines of the match, where search.Replace would list every match of the file. A
-// refusal (a line that cannot be edited, too many unsaved changes, a match over
-// the size that is read to check it) leaves the text as it was and goes to the
-// status row in the words of the other large-file refusals.
+// replaceMatchLarge is ReplaceMatch for a large document. A refusal (a line that
+// cannot be edited, too many unsaved changes, a match over the size that is read to
+// check it) leaves the text as it was and goes to the status row in the words of the
+// other large-file refusals.
 func replaceMatchLarge(e *Editor, d *document.Document, q search.Query, repl string, m search.Match) (string, error) {
 	out, err := search.ReplaceAt(d.Buffer, q, repl, m)
 	switch {

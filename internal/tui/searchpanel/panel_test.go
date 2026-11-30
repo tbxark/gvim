@@ -1641,3 +1641,34 @@ func TestClearedResultForgetsItsCheckState(t *testing.T) {
 		t.Fatalf("expanded = %v, want the new file unfolded", p.expanded)
 	}
 }
+
+// TestReplaceWaitsForANewSearch checks a replacement is refused while a changed query is
+// still being searched: the rows on screen answer the old query, so Replace All and the
+// scoped form would replace the new text at the old positions.
+func TestReplaceWaitsForANewSearch(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		key  tea.KeyPressMsg
+	}{
+		{"replace all", tea.KeyPressMsg{Code: tea.KeyEnter, Mod: tea.ModAlt}},
+		{"scoped replace", tea.KeyPressMsg{Code: tea.KeyEnter, Mod: tea.ModShift}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			p, _ := resultPanel(t)
+			p.Update(typedKey('x')) // the query is now "foox": a new search is pending
+			if !p.pendingReset || len(p.rows) == 0 {
+				t.Fatalf("pendingReset = %v with %d rows, want the old rows kept", p.pendingReset, len(p.rows))
+			}
+			selectResultRows(p)
+			if cmd := p.fieldKey(t, tt.key); cmd != nil {
+				t.Fatalf("%s during a new search emitted %#v", tt.name, cmd())
+			}
+			if p.notice == "" {
+				t.Fatal("the refused replacement left no notice")
+			}
+		})
+	}
+}

@@ -7,71 +7,74 @@
 package textsafe
 
 import (
+	"strings"
 	"unicode"
 	"unicode/utf8"
 )
 
 // Clean makes an untrusted line paintable: invalid UTF-8 bytes and the Cc (control) and
 // Cf (format) categories are removed; a tab and a newline keep their normal semantics;
-// every other readable rune is unchanged.
+// every other readable rune is unchanged. Text with nothing to remove is returned as it is,
+// without an allocation.
 func Clean(s string) string {
-	// Zero-allocation fast path for the overwhelming majority of clean printable ASCII.
-	asciiClean := true
-	for i := range len(s) {
-		b := s[i]
-		if (b < 0x20 && b != '\t' && b != '\n') || b >= 0x7f {
-			asciiClean = false
-			break
-		}
-	}
-	if asciiClean {
+	i := firstRemoved(s)
+	if i < 0 {
 		return s
 	}
-	runes := make([]rune, 0, len(s))
-	changed := false
-	rest := s
-	for len(rest) > 0 {
+	var b strings.Builder
+	b.Grow(len(s))
+	b.WriteString(s[:i])
+	for rest := s[i:]; len(rest) > 0; {
 		r, size := utf8.DecodeRuneInString(rest)
-		if r == utf8.RuneError && size == 1 {
-			changed = true
-			rest = rest[1:]
-			continue
+		if keep(r, size) {
+			b.WriteString(rest[:size])
 		}
 		rest = rest[size:]
-		if r == '\t' || r == '\n' || (!unicode.Is(unicode.Cc, r) && !unicode.Is(unicode.Cf, r)) {
-			runes = append(runes, r)
-		} else {
-			changed = true
+	}
+	return b.String()
+}
+
+// firstRemoved returns the byte offset of the first rune Clean removes, or -1 when there
+// is none.
+func firstRemoved(s string) int {
+	for i := 0; i < len(s); {
+		if c := s[i]; (c >= 0x20 && c < 0x7f) || c == '\t' || c == '\n' {
+			i++ // the common case: printable ASCII
+			continue
 		}
+		r, size := utf8.DecodeRuneInString(s[i:])
+		if !keep(r, size) {
+			return i
+		}
+		i += size
 	}
-	if !changed {
-		return s
+	return -1
+}
+
+// keep reports whether Clean keeps the rune r that was decoded from size bytes.
+func keep(r rune, size int) bool {
+	if r == utf8.RuneError && size == 1 {
+		return false // an invalid byte
 	}
-	return string(runes)
+	return r == '\t' || r == '\n' || (!unicode.Is(unicode.Cc, r) && !unicode.Is(unicode.Cf, r))
 }
 
 // CleanWithMap is Clean plus mapping: for every raw rune position (and one past the
 // end) it returns the position in the clean text. Invalid UTF-8 bytes are separate raw
 // positions with the same clean position as the next rune.
 func CleanWithMap(s string) (string, []int) {
-	runes := make([]rune, 0, utf8.RuneCountInString(s))
 	mapping := make([]int, 0, utf8.RuneCountInString(s)+1)
 	clean := 0
-	for len(s) > 0 {
+	for rest := s; len(rest) > 0; {
 		mapping = append(mapping, clean)
-		r, size := utf8.DecodeRuneInString(s)
-		if r == utf8.RuneError && size == 1 {
-			s = s[1:]
-			continue
-		}
-		s = s[size:]
-		if r == '\t' || r == '\n' || (!unicode.Is(unicode.Cc, r) && !unicode.Is(unicode.Cf, r)) {
-			runes = append(runes, r)
+		r, size := utf8.DecodeRuneInString(rest)
+		rest = rest[size:]
+		if keep(r, size) {
 			clean++
 		}
 	}
 	mapping = append(mapping, clean)
-	return string(runes), mapping
+	return Clean(s), mapping
 }
 
 // MapIndex maps a raw rune position through a CleanWithMap mapping. It clamps out-of-range

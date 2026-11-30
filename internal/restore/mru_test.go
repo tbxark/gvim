@@ -23,6 +23,29 @@ func writeMruFiles(t *testing.T, dir string) (a, b, c string) {
 	return a, b, c
 }
 
+// TestWriteSessionLeavesTheEditorHistory: saving the session reads the tabs without
+// activating them, so the MRU order and the previous tab are what they were.
+func TestWriteSessionLeavesTheEditorHistory(t *testing.T) {
+	apptest.IsolateConfig(t)
+	dir := t.TempDir()
+	a, b, c := writeMruFiles(t, dir)
+	ed := apptest.NewSessionEditor()
+	apptest.Must(t, ed.OpenFile(a))
+	apptest.Must(t, ed.OpenFile(b))
+	apptest.Must(t, ed.OpenFile(c))
+	ed.ActivateTab(0)
+	ed.ActivateTab(1) // MRU b, a, c; the previous tab is a
+	wantMRU := ed.RecentTabIndices()
+	apptest.Must(t, WriteSession(ed, filepath.Join(dir, "session"), tui.ExplorerState{}, nil))
+	if got := ed.RecentTabIndices(); !slices.Equal(got, wantMRU) {
+		t.Errorf("MRU after the save = %v, want %v", got, wantMRU)
+	}
+	ed.Do("switch_to_previous_tab", nil)
+	if got := ed.Active().Path; got != a {
+		t.Errorf("previous tab after the save = %s, want %s", got, a)
+	}
+}
+
 // TestSessionPersistsMRUOrder: the editor MRU is saved as document paths (newest
 // first) and restored onto the new document identities, not as tab indices.
 func TestSessionPersistsMRUOrder(t *testing.T) {

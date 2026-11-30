@@ -200,6 +200,9 @@ type Model struct {
 	startupOpen             string
 	startupLine, startupCol int
 	startupPending          bool
+	// openSeq numbers the opens read in a command (openFileCmdErr). Reads end in any
+	// order, and only the newest request's file is activated (see openLoaded).
+	openSeq uint64
 	// updates is the app release check and update the release it found, painted by
 	// the status row element {update} (see update_status.go).
 	updates    UpdateHooks
@@ -3116,6 +3119,14 @@ type pathEditor interface {
 	FilePath() string
 }
 
+// tabCount is the number of open tabs.
+func (m *Model) tabCount() int {
+	if t, ok := m.ed.(tabIndexer); ok {
+		return t.TabCount()
+	}
+	return len(m.ed.Tabs())
+}
+
 // tabPort returns the tab surface of the editor, or nil.
 func (m *Model) tabPort() tabEditor {
 	t, _ := m.ed.(tabEditor)
@@ -3127,8 +3138,18 @@ func (m *Model) hasDocument() bool {
 	return m.ed.Active() != nil
 }
 
+// tabIndexer is the optional part of EditorState that reports the active tab's index and
+// the number of tabs without building the tab list. The app adapter implements it.
+type tabIndexer interface {
+	ActiveIndex() int
+	TabCount() int
+}
+
 // activeTab is the index of the active tab, or -1.
 func (m *Model) activeTab() int {
+	if t, ok := m.ed.(tabIndexer); ok {
+		return t.ActiveIndex()
+	}
 	for i, t := range m.ed.Tabs() {
 		if t.Active {
 			return i

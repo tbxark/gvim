@@ -115,3 +115,41 @@ func TestRequireDoesNotTouchTheFilesystem(t *testing.T) {
 		t.Fatalf("registry = %+v", r)
 	}
 }
+
+// A module load whose task is cancelled leaves no trace: the next require runs the loader
+// again, and the nesting depth the load took is given back, so more cancelled loads than the
+// depth limit leave require working.
+func TestRequireAfterCancelledLoad(t *testing.T) {
+	files := map[string]string{
+		"init.lua": `gvim = require "gvim"
+local task
+T.command("start", function(ctx) task = gvim.async.spawn(function() require(ctx.args.name) end) end)
+T.command("stop", function() task:cancel() end)
+T.command("finish", function() done = true end)
+T.command("get", function(ctx) T.spy(require(ctx.args.name)) end)`,
+		"lua/ok.lua": `return "ok"`,
+	}
+	for i := range 20 {
+		files["lua/hang"+itoa(i)+".lua"] = `if done then return "loaded" end gvim.timer.sleep(10000) return "late"`
+	}
+	h := reqPlugin(t, files)
+	for i := range 20 {
+		if err := h.Run("p.start", map[string]any{"name": "hang" + itoa(i)}); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.Run("p.stop", nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range []struct {
+		action string
+		args   map[string]any
+	}{{"p.finish", nil}, {"p.get", map[string]any{"name": "hang0"}}, {"p.get", map[string]any{"name": "ok"}}} {
+		if err := h.Run(c.action, c.args); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := spyText(h); got != "loaded|ok" {
+		t.Fatalf("spy = %q, want %q\nlog: %v", got, "loaded|ok", h.LogText(""))
+	}
+}

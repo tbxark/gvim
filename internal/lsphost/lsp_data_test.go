@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"reflect"
@@ -446,5 +447,20 @@ func TestInlayHintsSendsUTF16EndCharacter(t *testing.T) {
 	}
 	if got := <-gotEndCh; got != 4 {
 		t.Fatalf("InlayHints Range.End.Character = %d, want 4 UTF-16 code units", got)
+	}
+}
+
+// TestDataRequestsWithoutAServerForTheFeatureAreUnsupported checks the error a data
+// request returns when the running server does not serve the feature: the root
+// stops asking only for tui.ErrLSPUnsupported.
+func TestDataRequestsWithoutAServerForTheFeatureAreUnsupported(t *testing.T) {
+	port, _, path := startFakeServerPort(t, protocol.ServerCapabilities{})
+	_, hintErr := port.InlayHints(path)
+	_, foldErr := port.FoldingRanges(path)
+	_, tokenErr := port.SemanticTokens(path, 0, 1)
+	for name, err := range map[string]error{"hints": hintErr, "folds": foldErr, "tokens": tokenErr} {
+		if !errors.Is(err, tui.ErrLSPUnsupported) {
+			t.Errorf("%s error = %v, want tui.ErrLSPUnsupported", name, err)
+		}
 	}
 }

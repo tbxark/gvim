@@ -460,3 +460,38 @@ func TestDiagRowsAreBuiltOncePerPublishedList(t *testing.T) {
 		t.Fatalf("rows after stop = %+v, want none", got)
 	}
 }
+
+// TestUnchangedPollKeepsTheStoredDiagnostics checks the 300 ms poll: an answer equal
+// to the stored one keeps the stored slices, so the caches keyed on them (the panel
+// rows, the overview ruler marks) are not rebuilt; a changed answer replaces them.
+func TestUnchangedPollKeepsTheStoredDiagnostics(t *testing.T) {
+	port := newFakeLSP("go")
+	lt := newLSPTest(t, port, &lspTab{path: "/p/a.go", lines: []string{"x", "y"}})
+	lt.open()
+	poll := func() lspDiagsMsg {
+		files := diagSampleFiles()
+		return lspDiagsMsg{
+			events:         []DiagnosticsEvent{{Path: "/p/a.go", Items: files[0].Items}},
+			workspaceDiags: files,
+		}
+	}
+	lt.feed(poll())
+	diags, rows := lt.m.lsp.diags["/p/a.go"], lt.m.diagRows()
+	lt.feed(poll())
+	if got := lt.m.lsp.diags["/p/a.go"]; &got[0] != &diags[0] {
+		t.Fatal("an equal poll replaced the document's diagnostics")
+	}
+	if got := lt.m.diagRows(); &got[0] != &rows[0] {
+		t.Fatal("an equal poll rebuilt the panel rows")
+	}
+	changed := poll()
+	changed.events[0].Items = changed.events[0].Items[:1]
+	changed.workspaceDiags = changed.workspaceDiags[1:]
+	lt.feed(changed)
+	if got := lt.m.lsp.diags["/p/a.go"]; len(got) != 1 {
+		t.Fatalf("diagnostics after a change = %+v, want the new set", got)
+	}
+	if got := lt.m.diagRows(); len(got) != 2 || got[0].path != "/p/b.go" {
+		t.Fatalf("rows after a change = %+v, want the new list", got)
+	}
+}

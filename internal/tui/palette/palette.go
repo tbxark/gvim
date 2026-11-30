@@ -1140,7 +1140,7 @@ func (p *Palette) rowsFor(query string) []row {
 	mode, text := commands.ParseQuery(query)
 	switch mode {
 	case commands.ModeCommand:
-		return commandRows(commands.SearchInHistory(p.opts.Commands, query, p.state, p.opts.History))
+		return commandRows(commands.Search(p.opts.Commands, query, p.state, p.opts.History))
 	case commands.ModeLine:
 		line, col, ok := editor.ParseLineCol(text)
 		if ok {

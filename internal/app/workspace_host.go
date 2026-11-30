@@ -622,7 +622,7 @@ func (m *workspaceManager) beginSelect(id string) (func() error, error) {
 	// Cancel only an in-flight build. A committed runtime keeps its own lifetime
 	// context (buildRuntime's TermStarter/plugin/LSP resources use it), so canceling it
 	// here would kill the warm workspace's shells; a successful build clears m.cancel
-	// below as soon as it commits.
+	// below in the same critical section that publishes its session.
 	if m.cancel != nil {
 		m.cancel()
 		m.cancel = nil
@@ -643,6 +643,10 @@ func (m *workspaceManager) beginSelect(id string) (func() error, error) {
 			stale := seq != m.seq || ctx.Err() != nil
 			if !stale {
 				m.sessions[id] = sess
+				// The session is published: its runtime outlives this request, so a
+				// newer switch (even one arriving during the commit below) must not
+				// cancel the context its terminals, file index and watchers hang off.
+				m.cancel = nil
 			}
 			m.mu.Unlock()
 			if stale {
@@ -657,8 +661,7 @@ func (m *workspaceManager) beginSelect(id string) (func() error, error) {
 				err = errors.New("workspace: the daemon is not ready")
 			}
 		}
-		// The build no longer owns a cancel hook once it committed (or failed/staled):
-		// a later switch must not cancel the committed runtime's context.
+		// A failed or stale build no longer owns its cancel hook either.
 		m.mu.Lock()
 		if m.seq == seq {
 			// No newer switch started: this request owns the cancel hook.

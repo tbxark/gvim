@@ -67,10 +67,10 @@ func TestBookmarkSlotsRoundTrip(t *testing.T) {
 func TestBookmarkJumpReturnsToItsTab(t *testing.T) {
 	t.Parallel()
 	e := New(Options{Rows: 5, Cols: 80})
-	e.docs = []*document.Document{
+	setTabs(e,
 		document.NewDocument("/fake/a.txt", "one\ntwo\nthree"),
 		document.NewDocument("/fake/b.txt", "x\ny"),
-	}
+	)
 	e.switchTo(0)
 	marksCaret(e, 1, 1)
 	if err := e.Do("set_bookmark", slotArgs("2")).Err; err != nil {
@@ -91,10 +91,10 @@ func TestBookmarkJumpReturnsToItsTab(t *testing.T) {
 func TestBookmarkOfClosedTabCannotBeJumpedTo(t *testing.T) {
 	t.Parallel()
 	e := New(Options{Rows: 5, Cols: 80})
-	e.docs = []*document.Document{
+	setTabs(e,
 		document.NewDocument("/fake/a.txt", "one\ntwo"),
 		document.NewDocument("/fake/b.txt", "x"),
-	}
+	)
 	e.switchTo(0)
 	marksCaret(e, 1, 0)
 	if err := e.Do("set_bookmark", slotArgs("3")).Err; err != nil {

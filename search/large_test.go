@@ -51,11 +51,7 @@ func TestLargeBufferIsRefused(t *testing.T) {
 			before, ver := src.BytesRead(), b.Version()
 			decided := false
 			calls := map[string]func() error{
-				"Find": func() error { _, err := Find(b, q); return err },
-				"Replace": func() error {
-					_, err := Replace(b, q, "x", Match{})
-					return err
-				},
+				"Find":       func() error { _, err := Find(b, q); return err },
 				"ReplaceAll": func() error { _, err := ReplaceAll(b, q, "x"); return err },
 				"QueryReplace": func() error {
 					_, err := QueryReplace(b, q, "x", func(Match, int) Decision { decided = true; return DecisionReplace })

@@ -480,6 +480,9 @@ func TestTreeOptionsAndDynamicIgnoreRules(t *testing.T) {
 
 	// Change RespectGitignore to true
 	tree.SetRespectGitignore(true)
+	if err := tree.Reload(); err != nil {
+		t.Fatal(err)
+	}
 	if !tree.RespectGitignore() {
 		t.Fatal("expected RespectGitignore() == true")
 	}
@@ -496,6 +499,9 @@ func TestTreeOptionsAndDynamicIgnoreRules(t *testing.T) {
 
 	// Clear custom ignore patterns
 	tree.SetCustomIgnorePatterns(nil)
+	if err := tree.Reload(); err != nil {
+		t.Fatal(err)
+	}
 	rows = tree.Rows()
 	hasCustomLog = false
 	for _, r := range rows {

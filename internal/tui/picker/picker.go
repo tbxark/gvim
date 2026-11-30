@@ -249,7 +249,9 @@ func (p *Picker) SetItems(items []Item) Result {
 	p.items = clipItems(items)
 	var r Result
 	if p.fuzzy && p.query != "" {
-		// The old rows stay on screen until the ranking answers.
+		// The old rows stay on screen until the ranking answers. They no longer answer the
+		// query over these items, so Enter before then ranks them again (see choose).
+		p.rowsQuery = ""
 		r.Rank = p.rank()
 	} else {
 		p.rows = p.plainRows()

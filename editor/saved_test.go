@@ -1,6 +1,7 @@
 package editor
 
 import (
+	"github.com/tbxark/gvim/document"
 	"os"
 	"path/filepath"
 	"slices"
@@ -21,6 +22,19 @@ func openTemp(t *testing.T, content string) (*Editor, string) {
 	return e, path
 }
 
+// changedLines returns the lines of d whose text differs from the line of
+// SavedLines at the same index, or nil when none does.
+func changedLines(d *document.Document) []int {
+	saved := d.SavedLines()
+	var changed []int
+	for i := range d.Buffer.Lines() {
+		if i >= len(saved) || d.Buffer.Line(i) != saved[i] {
+			changed = append(changed, i)
+		}
+	}
+	return changed
+}
+
 func TestSavedLinesUnchangedAfterOpen(t *testing.T) {
 	t.Parallel()
 	e, _ := openTemp(t, "one\ntwo\nthree")
@@ -29,8 +43,8 @@ func TestSavedLinesUnchangedAfterOpen(t *testing.T) {
 	if got := d.SavedLines(); !slices.Equal(got, want) {
 		t.Fatalf("SavedLines() = %q, want %q", got, want)
 	}
-	if got := d.LinesChangedSinceSave(); got != nil {
-		t.Fatalf("LinesChangedSinceSave() after open = %v, want nil", got)
+	if got := changedLines(d); got != nil {
+		t.Fatalf("changedLines after open = %v, want nil", got)
 	}
 }
 
@@ -42,8 +56,8 @@ func TestSavedLinesTrailingNewlineKeepsFinalEmptyLine(t *testing.T) {
 	if got := d.SavedLines(); !slices.Equal(got, want) {
 		t.Fatalf("SavedLines() = %q, want %q", got, want)
 	}
-	if got := d.LinesChangedSinceSave(); got != nil {
-		t.Fatalf("LinesChangedSinceSave() = %v, want nil", got)
+	if got := changedLines(d); got != nil {
+		t.Fatalf("changedLines = %v, want nil", got)
 	}
 }
 
@@ -53,8 +67,8 @@ func TestSavedLinesChangedAfterEdit(t *testing.T) {
 	d := e.Active()
 	run(t, e, "move_document_start", "move_line_end")
 	typeText(t, e, "!")
-	if got := d.LinesChangedSinceSave(); !slices.Equal(got, []int{0}) {
-		t.Fatalf("LinesChangedSinceSave() after edit = %v, want [0]", got)
+	if got := changedLines(d); !slices.Equal(got, []int{0}) {
+		t.Fatalf("changedLines after edit = %v, want [0]", got)
 	}
 	// The edit must not move the baseline: it is still the text at open.
 	want := []string{"one", "two", "three"}
@@ -74,14 +88,14 @@ func TestSavedLinesResetAfterSave(t *testing.T) {
 	if got := d.SavedLines(); !slices.Equal(got, want) {
 		t.Fatalf("SavedLines() after save = %q, want %q", got, want)
 	}
-	if got := d.LinesChangedSinceSave(); got != nil {
-		t.Fatalf("LinesChangedSinceSave() after save = %v, want nil", got)
+	if got := changedLines(d); got != nil {
+		t.Fatalf("changedLines after save = %v, want nil", got)
 	}
 	// A later edit is measured against the new baseline, not the open text.
 	run(t, e, "move_document_start")
 	typeText(t, e, "1")
-	if got := d.LinesChangedSinceSave(); !slices.Equal(got, []int{0}) {
-		t.Fatalf("LinesChangedSinceSave() after post-save edit = %v, want [0]", got)
+	if got := changedLines(d); !slices.Equal(got, []int{0}) {
+		t.Fatalf("changedLines after post-save edit = %v, want [0]", got)
 	}
 	if b, err := os.ReadFile(path); err != nil || string(b) != "one\ntwox\ny" {
 		t.Fatalf("file = %q, %v; want the saved bytes", b, err)
@@ -97,8 +111,8 @@ func TestSavedLinesReturnsCopy(t *testing.T) {
 	if again := d.SavedLines(); again[0] != "one" {
 		t.Fatalf("baseline changed through returned slice: %q", again)
 	}
-	if changed := d.LinesChangedSinceSave(); changed != nil {
-		t.Fatalf("LinesChangedSinceSave() = %v, want nil", changed)
+	if changed := changedLines(d); changed != nil {
+		t.Fatalf("changedLines = %v, want nil", changed)
 	}
 }
 
@@ -110,8 +124,8 @@ func TestSavedLinesUnnamedBuffer(t *testing.T) {
 		t.Fatalf("SavedLines() of new unnamed buffer = %q, want [\"\"]", got)
 	}
 	typeText(t, e, "hi")
-	if got := d.LinesChangedSinceSave(); !slices.Equal(got, []int{0}) {
-		t.Fatalf("LinesChangedSinceSave() after typing = %v, want [0]", got)
+	if got := changedLines(d); !slices.Equal(got, []int{0}) {
+		t.Fatalf("changedLines after typing = %v, want [0]", got)
 	}
 }
 
@@ -132,7 +146,7 @@ func TestSavedLinesClosedBufferDiscardsEdits(t *testing.T) {
 	if want := []string{"one", "two"}; !slices.Equal(d.SavedLines(), want) {
 		t.Fatalf("SavedLines() after reopen = %q, want %q", d.SavedLines(), want)
 	}
-	if got := d.LinesChangedSinceSave(); got != nil {
-		t.Fatalf("LinesChangedSinceSave() after reopen = %v, want nil", got)
+	if got := changedLines(d); got != nil {
+		t.Fatalf("changedLines after reopen = %v, want nil", got)
 	}
 }

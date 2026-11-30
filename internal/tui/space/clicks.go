@@ -56,6 +56,21 @@ func ThumbMax(lines, h, top, maxTop int) (start, length int) {
 	return start, length
 }
 
+// TopAt is the inverse of ThumbMax: the first row of the view (0..maxTop) whose thumb is
+// centred on track row row, as a press on the track or a thumb drag wants. The first row
+// gives the first page and the last row the last page. ThumbMax floors, so this is the
+// smallest top whose thumb starts at the wanted row: exactly there when the view has at
+// least as many tops as the track has positions, else at the next position it can reach.
+func TopAt(row, lines, h, maxTop int) int {
+	_, length := ThumbMax(lines, h, 0, maxTop)
+	span := h - length
+	if lines <= 0 || maxTop <= 0 || span <= 0 {
+		return 0
+	}
+	pos := Clamp(row-length/2, 0, span)
+	return int((int64(pos)*int64(maxTop) + int64(span) - 1) / int64(span))
+}
+
 // Checkbox is the box before an option name.
 func Checkbox(on bool) string {
 	if on {

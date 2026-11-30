@@ -678,3 +678,62 @@ func TestCommandCountNumericTypes(t *testing.T) {
 		})
 	}
 }
+
+// Cancelling a task parked on Work cancels the Work too: a cancelled sleep leaves no timer
+// running and gives its quota slot back.
+func TestCancelledTaskCancelsItsWork(t *testing.T) {
+	h := start(t, `
+local gvim = require "gvim"
+local task
+T.command("go", function() task = gvim.async.spawn(function() gvim.timer.sleep(10000) end) end)
+T.command("stop", function() task:cancel() end)`)
+	if err := h.Run("t.go", nil); err != nil {
+		t.Fatal(err)
+	}
+	if n := h.PendingTimers(); n != 1 {
+		t.Fatalf("pending timers after the sleep = %d, want 1", n)
+	}
+	if err := h.Run("t.stop", nil); err != nil {
+		t.Fatal(err)
+	}
+	if n := h.PendingTimers(); n != 0 {
+		t.Fatalf("pending timers after cancel = %d, want 0", n)
+	}
+	if r := plugin.RegistryOf(h.RT); r.Inflight != 0 || r.Waits != 0 || r.Tasks != 0 {
+		t.Fatalf("registry after cancel = %+v", r)
+	}
+}
+
+// The strike that suspends a plugin also stops its parked tasks: a suspended plugin runs no
+// more of its code, except the commands the user starts afterwards.
+func TestSuspendStopsParkedTasks(t *testing.T) {
+	h := start(t, `
+local gvim = require "gvim"
+T.command("park", function() gvim.timer.sleep(1000) T.spy("woke") end)
+T.command("bad", function() T.yield_raw("x") end)
+T.command("ping", function() T.spy("ping") end)`)
+	if err := h.Run("t.park", nil); err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		if err := h.Run("t.bad", nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := status(h, "t"); got != "suspended" {
+		t.Fatalf("status = %q, want suspended", got)
+	}
+	if r := plugin.RegistryOf(h.RT); r.Tasks != 0 || r.Parked != 0 || r.Inflight != 0 {
+		t.Fatalf("registry after suspension = %+v", r)
+	}
+	if n := h.PendingTimers(); n != 0 {
+		t.Fatalf("pending timers after suspension = %d, want 0", n)
+	}
+	h.Advance(2 * time.Second)
+	if err := h.Run("t.ping", nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := spyText(h); got != "ping" {
+		t.Fatalf("spy = %q, want %q (a parked task resumed after the suspension)", got, "ping")
+	}
+}

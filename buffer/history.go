@@ -47,9 +47,10 @@ type group struct {
 	// stamped in the same window join the group. Group steps leave it zero
 	// and are never joined.
 	bucket int64
-	// sb and sa are the large-buffer states on either side of the group and
-	// cost is the estimated bytes the group keeps alive (lastCost is the
-	// share of the newest edit). All are zero in a memory buffer.
+	// sb and sa are the large-buffer states on either side of the group, zero
+	// in a memory buffer. cost is the estimated bytes the group keeps alive: the
+	// text of its ops in a memory buffer. lastCost is the share of the newest
+	// edit of a large buffer.
 	sb, sa         bigState
 	cost, lastCost int64
 }
@@ -75,9 +76,13 @@ func (b *Buffer) record(kind opKind, from Pos, text string) {
 	b.seq++
 	next := b.seq
 	o := op{kind: kind, from: from, text: text}
+	// A merged op keeps the text of both, so the cost of an edit is its text
+	// either way.
+	cost := int64(len(text))
 
 	if b.depth > 0 {
 		b.txn.add(o)
+		b.txn.cost += cost
 		b.ver = next
 		return
 	}
@@ -85,15 +90,18 @@ func (b *Buffer) record(kind opKind, from Pos, text string) {
 	if n := len(b.undo); n > 0 && b.open && b.undo[n-1].bucket == bucket {
 		g := b.undo[n-1]
 		g.add(o)
+		g.cost += cost
 		g.after = next
 		b.ver = next
+		b.trimHistory()
 		return
 	}
-	g := &group{before: b.ver, after: next, bucket: bucket}
+	g := &group{before: b.ver, after: next, bucket: bucket, cost: cost}
 	g.add(o)
 	b.undo = append(b.undo, g)
 	b.open = true
 	b.ver = next
+	b.trimHistory()
 }
 
 // mergeable reports whether next continues prev as one run of typing or
@@ -208,15 +216,16 @@ func (b *Buffer) historyBytes() int64 {
 	return n
 }
 
-// trimHistory drops the oldest undo groups while a large buffer's history is
-// over its group or byte cap. The newest group always stays, so the last edit
-// can be undone however large it was.
+// trimHistory drops the oldest undo groups while the history is over its group
+// or byte cap: the large buffer's options, and MaxHistoryGroups and
+// DefaultMaxHistoryBytes for a memory buffer. The newest group always stays, so
+// the last edit can be undone however large it was.
 func (b *Buffer) trimHistory() {
-	s := b.big
-	if s == nil {
-		return
+	maxGroups, maxBytes := MaxHistoryGroups, int64(DefaultMaxHistoryBytes)
+	if s := b.big; s != nil {
+		maxGroups, maxBytes = s.maxGroups, s.maxHistory
 	}
-	for len(b.undo) > 1 && (len(b.undo) > s.maxGroups || b.historyBytes() > s.maxHistory) {
+	for len(b.undo) > 1 && (len(b.undo) > maxGroups || b.historyBytes() > maxBytes) {
 		b.undo[0] = nil
 		b.undo = b.undo[1:]
 	}

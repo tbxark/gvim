@@ -1,7 +1,6 @@
 package app
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -277,7 +276,7 @@ func (s *projectSearch) searchBatches(req searchpanel.SearchRequest, cancel <-ch
 			scanned++
 			return addFile(abs, rel, src.Dirty, src.Text)
 		}
-		text, reason := readSearchableFile(abs, s.skipFrom)
+		text, reason := pluginhost.ReadSearchable(abs, s.skipFrom)
 		scanned++
 		if reason != "" {
 			skips.add(reason)
@@ -335,7 +334,7 @@ func (s *projectSearch) searchBatches(req searchpanel.SearchRequest, cancel <-ch
 				fm, _ := matchText(abs, rel, src.Dirty, src.Text)
 				return searchSlot{scanned: true, fm: fm}
 			}
-			text, reason := readSearchableFile(abs, s.skipFrom)
+			text, reason := pluginhost.ReadSearchable(abs, s.skipFrom)
 			if reason != "" {
 				return searchSlot{scanned: true, reason: reason}
 			}
@@ -537,7 +536,7 @@ func (s *projectSearch) ProjectReplace(req searchpanel.ReplaceRequest) (searchpa
 			text = f.Text
 		} else {
 			var reason string
-			text, reason = readSearchableFile(f.Path, s.skipFrom)
+			text, reason = pluginhost.ReadSearchable(f.Path, s.skipFrom)
 			if reason != "" {
 				fe.Err = reason
 				out.Files = append(out.Files, fe)
@@ -603,7 +602,7 @@ func (s *projectSearch) PreviewContext(ctx context.Context, req searchpanel.Prev
 	}
 	if req.Text == "" {
 		var reason string
-		text, reason := readSearchableFile(req.Path, s.skipFrom)
+		text, reason := pluginhost.ReadSearchable(req.Path, s.skipFrom)
 		if reason != "" {
 			out.Err = reason
 			return out, nil
@@ -647,58 +646,6 @@ func openSourcesByPath(files []searchpanel.SourceFile) map[string]searchpanel.So
 		}
 	}
 	return out
-}
-
-// readSearchableFile reads path for a search, like live grep reads a file: at most
-// GrepMaxFileBytes, skipping a file larger than that, one in large file mode, one that
-// looks binary, and one that is not UTF-8. The second return is the skip reason, empty
-// when the text is returned.
-func readSearchableFile(path string, skipFrom int64) (string, string) {
-	f, info, err := openRegularFile(path)
-	if err != nil {
-		return "", "unreadable file"
-	}
-	defer func() { _ = f.Close() }()
-	switch {
-	case info.Size() >= pluginhost.GrepMaxFileBytes:
-		return "", "large file"
-	case skipFrom > 0 && info.Size() >= skipFrom:
-		return "", "large file"
-	}
-	size := max(info.Size(), 0)
-	buf := make([]byte, min(size, int64(pluginhost.GrepMaxFileBytes))+1)
-	n := 0
-	for {
-		if n == len(buf) {
-			if len(buf) >= pluginhost.GrepMaxFileBytes {
-				return "", "large file"
-			}
-			nextCap := min(len(buf)*2, pluginhost.GrepMaxFileBytes)
-			grown := make([]byte, nextCap)
-			copy(grown, buf[:n])
-			buf = grown
-		}
-		nr, err := f.Read(buf[n:])
-		n += nr
-		if err == io.EOF {
-			break
-		}
-		if err != nil || nr == 0 {
-			return "", "unreadable file"
-		}
-	}
-	data := buf[:n]
-	if len(data) >= pluginhost.GrepMaxFileBytes {
-		return "", "large file"
-	}
-	probe := data[:min(len(data), searchBinaryProbe)]
-	if bytes.IndexByte(probe, 0) >= 0 {
-		return "", "binary file"
-	}
-	if !utf8.Valid(data) {
-		return "", "non-UTF-8 file"
-	}
-	return string(data), ""
 }
 
 // selectedSet is the set of 0-based match starts a replacement is limited to; an empty

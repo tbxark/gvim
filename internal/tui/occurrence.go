@@ -9,18 +9,12 @@ type versionedDoc interface {
 	Version() uint64
 }
 
-// occKey names the document an occTrack follows.
-type occKey struct {
-	tab  int
-	name string
-}
-
 // occTrack applies Fresh's rule for the occurrence highlight: an edit drops it, and it
 // stays off until the caret moves for another reason or a selection appears. Typing
 // changes the word under the caret on every key, so a highlight that came back after
 // each key would restyle every match for nothing.
 type occTrack struct {
-	key     occKey
+	key     docKey // the document it follows
 	seen    bool
 	version uint64
 	off     bool       // an edit switched the highlight off
@@ -30,7 +24,7 @@ type occTrack struct {
 // occurrencesOff reports whether the highlight is off for doc until the caret moves.
 // It is true only for the active document that was edited.
 func (m *Model) occurrencesOff(doc Document) bool {
-	return m.occ.off && doc != nil && m.occ.key == occKey{m.activeTab(), doc.Name()}
+	return m.occ.off && doc != nil && m.occ.key == m.activeDocKey(doc)
 }
 
 // trackOccurrences follows the active document after a message: it notes an edit, and
@@ -43,7 +37,7 @@ func (m *Model) trackOccurrences() {
 		m.occ = occTrack{}
 		return
 	}
-	key := occKey{m.activeTab(), doc.Name()}
+	key := m.activeDocKey(doc)
 	ver := v.Version()
 	if !m.occ.seen || m.occ.key != key {
 		m.occ = occTrack{key: key, seen: true, version: ver}

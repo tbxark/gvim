@@ -390,7 +390,7 @@ func (f frame) paintExtraRow(g *grid.Grid, i int, er ExtraRow, y int, cur bool) 
 			if er.GutterStyle != (grid.Style{}) {
 				st = PatchStyle(st, er.GutterStyle)
 			}
-			g.Set(f.gutter-1, y, er.GutterText, st)
+			g.Set(f.gutter-1, y, fitLabel(er.GutterText, 1), st)
 		}
 	}
 	if er.Draw != nil {

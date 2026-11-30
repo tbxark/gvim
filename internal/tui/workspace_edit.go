@@ -271,6 +271,10 @@ type workspaceEditPlan struct {
 	back   string
 	res    FileEditResult
 	report func(FileEditResult) tea.Cmd
+	// expect is the version the next text step of an open document must find, by
+	// path: the version a request saw (applyRequestedEdit), then the version each
+	// applied step left.
+	expect map[string]document.Version
 }
 
 // workspaceStepLoadedMsg is one closed file of a plan that was read.
@@ -299,11 +303,31 @@ type workspaceStepOpMsg struct {
 // that fail their checks are skipped without stopping the rest. report summarises
 // the apply for the caller.
 func (m *Model) applyWorkspaceEdit(edit WorkspaceEdit, report func(FileEditResult) tea.Cmd) tea.Cmd {
-	back := ""
-	if doc := m.ed.Active(); doc != nil {
-		back = docPath(doc)
+	return m.applyRequestedEdit(edit, "", nil, report)
+}
+
+// applyRequestedEdit is applyWorkspaceEdit for the edit a rename or a code-action
+// request returned. expect is the version the document at path had when the request
+// started, nil when the editor cannot tell. The edit was computed against that text,
+// so it is refused whole, with a notice, when the document has changed since; else
+// expect is the expected version of that document's first text step.
+func (m *Model) applyRequestedEdit(edit WorkspaceEdit, path string, expect *document.Version, report func(FileEditResult) tea.Cmd) tea.Cmd {
+	plan := &workspaceEditPlan{ops: slices.Clone(edit.Ops), report: report}
+	if expect != nil {
+		var now document.Version
+		ve, ok := m.ed.(lspVersionedEditor)
+		if ok {
+			now, ok = ve.DocumentVersion(path)
+		}
+		if !ok || now != *expect {
+			m.notice = uiText("gvim.notice.lsp.edit_outdated", "The document changed while the language server worked, so its edit was not applied")
+			return nil
+		}
+		plan.expect = map[string]document.Version{path: *expect}
 	}
-	plan := &workspaceEditPlan{ops: slices.Clone(edit.Ops), back: back, report: report}
+	if doc := m.ed.Active(); doc != nil {
+		plan.back = docPath(doc)
+	}
 	return m.runWorkspaceEdit(plan)
 }
 
@@ -365,10 +389,12 @@ func (m *Model) runWorkspaceEdit(plan *workspaceEditPlan) tea.Cmd {
 }
 
 // applyWorkspaceTextStep applies one text operation to the open document at path.
-// The protocol version and the editor version are read now, when the step runs, so
-// several edits of one document in one server edit are each checked against the
-// text the earlier steps left, and a step computed against older text is skipped
-// without stopping the rest.
+// The protocol version is read now, when the step runs. The expected editor version
+// is the one the plan holds for the document (the request's, or the one the previous
+// step left), else the document's version now. So several edits of one document in
+// one server edit are each checked against the text the earlier steps left, text
+// typed while the plan waited on a file read is not edited, and a step computed
+// against older text is skipped without stopping the rest.
 func (m *Model) applyWorkspaceTextStep(plan *workspaceEditPlan, op WorkspaceOp, path string) {
 	if op.Version != nil {
 		if tr := m.lsp.tracks[path]; tr != nil && tr.lspVersionOK && tr.lspVersion != *op.Version {
@@ -376,8 +402,11 @@ func (m *Model) applyWorkspaceTextStep(plan *workspaceEditPlan, op WorkspaceOp, 
 			return
 		}
 	}
+	ve, versioned := m.ed.(lspVersionedEditor)
 	var expect *document.Version
-	if ve, ok := m.ed.(lspVersionedEditor); ok {
+	if v, ok := plan.expect[path]; ok {
+		expect = &v
+	} else if versioned {
 		if v, ok := ve.DocumentVersion(path); ok {
 			expect = &v
 		}
@@ -385,6 +414,14 @@ func (m *Model) applyWorkspaceTextStep(plan *workspaceEditPlan, op WorkspaceOp, 
 	if err := m.applyLSPEditsExpect(path, op.Edits, expect); err != nil {
 		plan.res.Skipped = append(plan.res.Skipped, path+": "+err.Error())
 		return
+	}
+	if versioned {
+		if v, ok := ve.DocumentVersion(path); ok {
+			if plan.expect == nil {
+				plan.expect = make(map[string]document.Version)
+			}
+			plan.expect[path] = v
+		}
 	}
 	plan.res.Files++
 	plan.res.Tabs++

@@ -4,6 +4,8 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -34,6 +36,33 @@ func TestSettingsDetectorChangeReplansProviderWithoutWatcher(t *testing.T) {
 	}
 	// An unchanged detector list is a no-op.
 	svc.applyEnvDetectorChange(next, next)
+}
+
+// recordingReplanner records the detector lists it is re-planned with, in call order.
+type recordingReplanner struct {
+	mu    sync.Mutex
+	names []string
+}
+
+func (r *recordingReplanner) Replan(detectors []config.EnvDetector) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.names = append(r.names, detectors[0].Name)
+}
+
+// TestSettingsDetectorChangeReplansInReloadOrder: the watcher is re-planned before the
+// reload returns, so two quick reloads apply in order and the last one wins.
+func TestSettingsDetectorChangeReplansInReloadOrder(t *testing.T) {
+	rec := &recordingReplanner{}
+	svc := &settingsService{envWatch: rec}
+	old, a, b := detectorsConfig("old", ".old"), detectorsConfig("a", ".a"), detectorsConfig("b", ".b")
+	svc.applyEnvDetectorChange(old, a)
+	svc.applyEnvDetectorChange(a, b)
+	rec.mu.Lock()
+	defer rec.mu.Unlock()
+	if want := []string{"a", "b"}; !slices.Equal(rec.names, want) {
+		t.Fatalf("re-plans = %v, want %v", rec.names, want)
+	}
 }
 
 func TestSettingsDetectorChangeReplansWatcher(t *testing.T) {

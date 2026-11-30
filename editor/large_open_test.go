@@ -362,9 +362,6 @@ func TestLargeDocumentHasNoSavedText(t *testing.T) {
 	if !d.Buffer.Modified() {
 		t.Fatal("not modified")
 	}
-	if got := d.LinesChangedSinceSave(); got != nil {
-		t.Fatalf("LinesChangedSinceSave() = %v, want nil", got)
-	}
 	// A document in memory keeps both.
 	small := docWith(Options{}, "a\nb")
 	if got := small.Active().SavedLines(); len(got) != 2 {

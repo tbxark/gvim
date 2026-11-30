@@ -97,7 +97,37 @@ type largePathEditor struct {
 	*fileEditorFake
 }
 
-func (e *largePathEditor) IsLargePath(string) bool { return true }
+func (e *largePathEditor) IsLargePath(string) bool    { return true }
+func (e *largePathEditor) NeedsAsyncLoad(string) bool { return true }
+
+// remotePathEditor reads every path off the update loop, as a remote workspace does,
+// though no path is large.
+type remotePathEditor struct {
+	*fileEditorFake
+}
+
+func (e *remotePathEditor) IsLargePath(string) bool    { return false }
+func (e *remotePathEditor) NeedsAsyncLoad(string) bool { return true }
+
+// TestBrowserEncodingRemoteFileFallsBack: a remote file has no reload with an encoding,
+// so the chooser opens it with auto-detection and says so, naming it remote, not large.
+func TestBrowserEncodingRemoteFileFallsBack(t *testing.T) {
+	ed := &remotePathEditor{fileEditorFake: &fileEditorFake{fakeEditor: newFakeEditor("x")}}
+	m := New(Deps{Editor: ed, Keys: testKeys(), Theme: theme.Theme{}, Clock: testClock})
+	m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	m.Update(browser.Open{Path: "/w/a.txt", AskEncoding: true})
+	feed(m, press(m, special(tea.KeyEnter)))
+
+	if !slices.Contains(ed.opened, "/w/a.txt") {
+		t.Fatalf("opened = %v, want the remote file", ed.opened)
+	}
+	if !strings.Contains(m.notice, "remote file") {
+		t.Fatalf("notice = %q, want the remote-file fallback", m.notice)
+	}
+	if slices.Contains(ed.actions, document.Action("reload_with_encoding")) {
+		t.Fatalf("actions = %v, want no reload for a remote file", ed.actions)
+	}
+}
 
 // TestBrowserEncodingLargeFileFallsBack: the chooser's large-file branch uses the
 // normal windowed open and gives the explicit notice instead of reloading whole.

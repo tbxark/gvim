@@ -286,6 +286,7 @@ func New() *Store {
 type docDecor struct {
 	groups  []*group
 	windows map[int]*window // built on demand, dropped with every change of the document
+	rows    rowsState       // whether an item inserts display rows; dropped with windows
 	pend    []shape         // edits queued by Queue, not yet applied to the items
 }
 
@@ -352,6 +353,39 @@ func (s *Store) Count(doc uint64) int {
 		n += g.size()
 	}
 	return n
+}
+
+// rowsState is what HasRows found on a document, kept until its items change.
+type rowsState uint8
+
+const (
+	rowsUnknown rowsState = iota
+	rowsNone
+	rowsSome
+)
+
+// HasRows reports whether the document has an item that inserts display rows: a virtual
+// line or a soft break. A painter that counts the rows of the whole document needs to only
+// then. The answer is kept until the document's decorations change, so asking on every
+// frame costs a lookup.
+func (s *Store) HasRows(doc uint64) bool {
+	s.flush(doc)
+	d := s.docs[doc]
+	if d == nil {
+		return false
+	}
+	if d.rows == rowsUnknown {
+		d.rows = rowsNone
+		for _, g := range d.groups {
+			if slices.ContainsFunc(g.items, func(e entry) bool {
+				return e.id != 0 && (e.Kind == VirtualLineAbove || e.Kind == VirtualLineBelow || e.Kind == SoftBreak)
+			}) {
+				d.rows = rowsSome
+				break
+			}
+		}
+	}
+	return d.rows == rowsSome
 }
 
 // Items returns a copy of the items of (owner, ns) on the document, in the order the store
@@ -480,7 +514,7 @@ func (s *Store) doc(doc uint64, create bool) *docDecor {
 func (s *Store) changed(d *docDecor) {
 	s.rev++
 	if d != nil {
-		d.windows = nil
+		d.windows, d.rows = nil, rowsUnknown
 	}
 }
 

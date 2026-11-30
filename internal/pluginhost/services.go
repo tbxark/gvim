@@ -162,8 +162,8 @@ func (s pluginServices) Grep(ctx context.Context, r pluginapi.GrepRequest) ([]pl
 		if err := ctx.Err(); err != nil {
 			return nil, pluginapi.Errf(pluginapi.CodeCancelled, "grep cancelled")
 		}
-		text, ok := ReadSearchable(filepath.Join(r.Root, filepath.FromSlash(rel)), GrepMaxFileBytes+1)
-		if !ok {
+		text, skip := ReadSearchable(filepath.Join(r.Root, filepath.FromSlash(rel)), GrepMaxFileBytes+1)
+		if skip != "" {
 			continue
 		}
 		matches := cq.FindString(text)
@@ -287,20 +287,26 @@ const (
 	grepBinaryProbe  = 8000
 )
 
-// ReadSearchable returns the text of the file at path when it is a valid UTF-8 regular
-// file of at most GrepMaxFileBytes (and smaller than skipFrom when skipFrom is not zero),
-// non-binary (no NUL byte in its first grepBinaryProbe bytes). Files larger than
-// GrepMaxFileBytes are skipped as a whole instead of being silently truncated.
-func ReadSearchable(path string, skipFrom int64) (string, bool) {
+// ReadSearchable is the one bounded reader of every local text search (plugin grep, Live
+// Grep, Project Search). It returns the text of the file at path when it is a valid UTF-8
+// regular file of at most GrepMaxFileBytes (and smaller than skipFrom when skipFrom is not
+// zero), non-binary (no NUL byte in its first grepBinaryProbe bytes). Otherwise the text is
+// empty and skip says why: "unreadable file", "large file", "binary file" or
+// "non-UTF-8 file". Files larger than GrepMaxFileBytes are skipped as a whole instead of
+// being silently truncated.
+func ReadSearchable(path string, skipFrom int64) (text, skip string) {
 	// O_NONBLOCK: opening a FIFO must not wait for a writer.
 	f, err := os.OpenFile(path, os.O_RDONLY|openNoBlock, 0)
 	if err != nil {
-		return "", false
+		return "", "unreadable file"
 	}
 	defer func() { _ = f.Close() }()
 	info, err := f.Stat()
-	if err != nil || !info.Mode().IsRegular() || info.Size() > GrepMaxFileBytes || (skipFrom > 0 && info.Size() >= skipFrom) {
-		return "", false
+	if err != nil || !info.Mode().IsRegular() {
+		return "", "unreadable file"
+	}
+	if info.Size() > GrepMaxFileBytes || (skipFrom > 0 && info.Size() >= skipFrom) {
+		return "", "large file"
 	}
 	size := max(info.Size(), 0)
 	data := make([]byte, 0, min(int(size)+1, GrepMaxFileBytes+1))
@@ -317,17 +323,20 @@ func ReadSearchable(path string, skipFrom int64) (string, bool) {
 			break
 		}
 		if rerr != nil {
-			return "", false
+			return "", "unreadable file"
 		}
 		if n == 0 {
 			break
 		}
 	}
 	if len(data) > GrepMaxFileBytes || (skipFrom > 0 && int64(len(data)) >= skipFrom) {
-		return "", false
+		return "", "large file"
 	}
-	if bytes.IndexByte(data[:min(len(data), grepBinaryProbe)], 0) >= 0 || !utf8.Valid(data) {
-		return "", false
+	if bytes.IndexByte(data[:min(len(data), grepBinaryProbe)], 0) >= 0 {
+		return "", "binary file"
 	}
-	return string(data), true
+	if !utf8.Valid(data) {
+		return "", "non-UTF-8 file"
+	}
+	return string(data), ""
 }

@@ -471,8 +471,8 @@ func TestReadSearchableFIFO(t *testing.T) {
 	}
 	done := make(chan bool, 1)
 	go func() {
-		_, ok := ReadSearchable(fifo, 0)
-		done <- ok
+		_, skip := ReadSearchable(fifo, 0)
+		done <- skip == ""
 	}()
 	select {
 	case ok := <-done:

@@ -438,15 +438,31 @@ func TestWheelScrollsTree(t *testing.T) {
 	}
 }
 
+// TestScrollbarTrackPressCentersThumb checks a press on each track row moves the tree so
+// the painted thumb is on that row, and the last row shows the end of the tree.
 func TestScrollbarTrackPressCentersThumb(t *testing.T) {
 	t.Parallel()
-	tr := openTree(t, manyFiles(t, 10))
-	p := New(tr, style.Styles{}, nil)
-	g := Geometry{Top: 1, Width: 12, Bottom: 6}
-	// Body row 3 of four, for eleven rows: the offset centers the thumb there.
-	_, _ = p.Update(click(10, 5), g)
-	if got, want := tr.ScrollOffset(), 6; got != want {
-		t.Errorf("track press gave offset %d, want %d", got, want)
+	styles := style.Styles{
+		Scrollbar:      lipgloss.NewStyle().Foreground(lipgloss.Color("2")),
+		ScrollbarThumb: lipgloss.NewStyle().Foreground(lipgloss.Color("3")),
+	}
+	thumb := style.Cell(styles.ScrollbarThumb).FG
+	geo := Geometry{Top: 1, Width: 12, Bottom: 6}
+	dir := manyFiles(t, 10) // eleven rows in four body rows: a one-row thumb
+	for row := range 4 {
+		tr := openTree(t, dir)
+		p := New(tr, styles, nil)
+		_, _ = p.Update(click(10, geo.Top+1+row), geo)
+		g := grid.New(12, 7)
+		p.Draw(g, geo)
+		if got := g.At(10, geo.Top+1+row).Style.BG; got != thumb {
+			t.Errorf("press on track row %d (offset %d): that row is not the thumb", row, tr.ScrollOffset())
+		}
+		if row == 3 {
+			if got, want := tr.ScrollOffset(), tree.MaxScroll(tr.Rows(), 4); got != want {
+				t.Errorf("press on the last track row gave offset %d, want the end %d", got, want)
+			}
+		}
 	}
 }
 

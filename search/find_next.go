@@ -92,7 +92,7 @@ func findNextSpan(s *buffer.Snapshot, q Query, from buffer.Pos, dir Dir, maxByte
 		from = buffer.Pos{}
 	}
 	huge.window, huge.margin = max(huge.window, 1), max(huge.margin, 0)
-	n := &nextSearch{s: s, re: re, q: q, from: from, dir: dir, window: max(window, 1), budget: maxBytes, total: total, huge: huge}
+	n := &nextSearch{s: s, re: re, masks: anchorMasks{re: re}, q: q, from: from, dir: dir, window: max(window, 1), budget: maxBytes, total: total, huge: huge}
 	// The document is searched in two phases: first the part on the far side of
 	// from in the direction of travel, then, after wrapping, the rest. Lines on
 	// from's own line are in both; the first phase keeps the matches on the
@@ -124,6 +124,7 @@ type nextSearch struct {
 	// stopCol is the column of a huge line a step stopped at (see Cursor.col).
 	stopCol int
 	huge    hugeSpan
+	masks   anchorMasks // re for the windows of a huge line
 }
 
 // phase is a range of lines [lo, hi) to search. wrapped marks the second

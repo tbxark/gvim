@@ -80,8 +80,14 @@ func (m *Model) compareFiles(left, right string) {
 	}
 	if pc, ok := m.ed.(pathClassifier); ok {
 		for _, p := range []string{left, right} {
-			if pc.IsLargePath(p) {
+			switch {
+			case pc.IsLargePath(p):
 				m.notice = uiTextVars("gvim.notice.compare.too_large", "%{name} is too large to compare", map[string]any{"name": filepath.Base(p)})
+				return
+			case m.tabOfPath(p) < 0 && pc.NeedsAsyncLoad(p):
+				// A remote file is read in a command, not on the update loop where the
+				// compare view opens, so it must be open already.
+				m.notice = uiTextVars("gvim.notice.compare.open_first", "Compare: open %{name} first", map[string]any{"name": filepath.Base(p)})
 				return
 			}
 		}

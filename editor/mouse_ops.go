@@ -67,7 +67,9 @@ func unitBounds(b *buffer.Buffer, p buffer.Pos, u Unit) (start, end buffer.Pos) 
 //
 // If path is already open in a tab, that tab is activated and nothing is
 // loaded. A permanent tab is never turned into a preview. A file that opens in large
-// file mode is not previewed: nothing is loaded, and the status says to open it.
+// file mode is not previewed: nothing is loaded, and the status says to open it. A
+// remote file is read here through its access, so a caller on the update loop reads it
+// with LoadFunc and opens it with OpenLoadedPreview instead.
 //
 // Like OpenFile, it returns an error wrapping ErrNotDecodable or the file error,
 // and the same message is written to the status.
@@ -101,6 +103,33 @@ func (e *Editor) OpenPreview(path string) error {
 		e.setError(err)
 		return err
 	}
+	e.placePreview(d)
+	return nil
+}
+
+// OpenLoadedPreview opens a document from LoadFunc in the preview tab, as OpenPreview
+// opens a file it reads itself; it is the preview of a remote file, whose read runs off the
+// update loop. If its path is already open, that tab is activated and d is released. An
+// editor that shares documents with other workspaces opens it as OpenLoaded does.
+func (e *Editor) OpenLoadedPreview(d *document.Document) {
+	if i := e.pathIndex(d.Path); i >= 0 {
+		if e.docs[i] != d {
+			e.releaseDoc(d)
+		}
+		e.switchTo(i)
+		e.setStatus("Opened " + e.docs[i].Name())
+		return
+	}
+	if e.shared != nil {
+		e.OpenLoaded(d)
+		return
+	}
+	e.placePreview(d)
+}
+
+// placePreview puts d in the preview tab, in place of the current preview or of the
+// untouched startup buffer, or as a new last tab, and activates it.
+func (e *Editor) placePreview(d *document.Document) {
 	d.SetPreview(true)
 	switch i := e.previewIndex(); {
 	case i >= 0:
@@ -117,7 +146,6 @@ func (e *Editor) OpenPreview(path string) error {
 		e.switchTo(len(e.docs) - 1)
 	}
 	e.setStatus(d.OpenStatus())
-	return nil
 }
 
 // ToggleCursorAt adds a caret at p or removes an existing caret at p when

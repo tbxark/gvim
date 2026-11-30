@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"image"
 	"image/png"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -19,14 +20,61 @@ import (
 	"github.com/tbxark/gvim/authority"
 	"github.com/tbxark/gvim/authority/authoritytest"
 	"github.com/tbxark/gvim/internal/tui/reviewdiff"
+	"github.com/tbxark/gvim/plugin/hostos"
 )
+
+// localReviewGit is the Review Diff port over a local slot: git runs as a child process
+// and files are read from disk, as the local authority does in the editor.
+func localReviewGit() ReviewGit {
+	slot := authoritytest.New()
+	slot.OneShotter = execGit{}
+	slot.FileSystem = diskFiles{}
+	return ReviewGit{Slot: slot}
+}
+
+// execGit runs the command directly with the options' cwd, environment and output cap.
+type execGit struct{}
+
+func (execGit) Run(ctx context.Context, argv []string, o hostos.ProcOptions) (hostos.ProcResult, error) {
+	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
+	cmd.Dir = o.Cwd
+	cmd.Env = os.Environ()
+	for k, v := range o.Env {
+		cmd.Env = append(cmd.Env, k+"="+v)
+	}
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	err := cmd.Run()
+	res := hostos.ProcResult{Stdout: stdout.Bytes(), Stderr: stderr.Bytes()}
+	if o.MaxOutput > 0 && len(res.Stdout) > o.MaxOutput {
+		res.Stdout, res.Truncated = res.Stdout[:o.MaxOutput], true
+	}
+	var ee *exec.ExitError
+	if errors.As(err, &ee) {
+		res.Code = ee.ExitCode()
+		return res, nil
+	}
+	return res, err
+}
+
+// diskFiles reads files from the local disk.
+type diskFiles struct{ authority.UnsupportedFiles }
+
+func (diskFiles) ReadFile(_ context.Context, p string, limit int64) ([]byte, error) {
+	f, err := os.Open(p)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	return io.ReadAll(io.LimitReader(f, limit))
+}
 
 func TestReviewGitComparesIndexAndWorkingTree(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git is unavailable")
 	}
 	dir := t.TempDir()
-	g := ReviewGit{}
+	g := localReviewGit()
 	runGitTest(t, dir, "init", "-b", "main")
 	writeTestFile(t, dir, "both.txt", []byte("base\n"))
 	writeTestFile(t, dir, "pic.png", testReviewPNG(t, 2, 3))
@@ -131,7 +179,7 @@ func writeTestFile(t *testing.T, dir, rel string, content []byte) {
 func TestReviewGitNotRepo(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	res, err := (ReviewGit{}).Changes(context.Background(), dir, "HEAD", reviewdiff.ScopeWorkingTree)
+	res, err := localReviewGit().Changes(context.Background(), dir, "HEAD", reviewdiff.ScopeWorkingTree)
 	if err != nil {
 		t.Fatalf("Changes err = %v, want nil", err)
 	}
@@ -172,7 +220,7 @@ func TestReviewGitChangesDiffAndBaseRef(t *testing.T) {
 	writeTestFile(t, dir, "notes.md", []byte("# hello\nworld\n"))
 	writeTestFile(t, dir, "blob.bin", []byte{0x00, 0x01, 0x02, 0x03})
 
-	rg := ReviewGit{}
+	rg := localReviewGit()
 	ctx := context.Background()
 
 	// 1. Default vs HEAD: every file appears once in flat list.

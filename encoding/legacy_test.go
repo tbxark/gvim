@@ -176,8 +176,8 @@ func TestValidUTF8SampleToleratesOnlyACutCharacter(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := validUTF8Sample(tc.sample, tc.truncated); got != tc.want {
-				t.Errorf("validUTF8Sample(% x, %v) = %v, want %v", tc.sample, tc.truncated, got, tc.want)
+			if got := ValidUTF8Sample(tc.sample, tc.truncated); got != tc.want {
+				t.Errorf("ValidUTF8Sample(% x, %v) = %v, want %v", tc.sample, tc.truncated, got, tc.want)
 			}
 		})
 	}

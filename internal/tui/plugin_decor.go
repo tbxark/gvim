@@ -343,7 +343,11 @@ func (m *Model) plugDecor(p editorpane.Pane, doc Document) editorpane.Pane {
 	p.Overlays, p.RowStyle, p.EOL = v.spans, v.rowStyle, v.eol
 	p.Replaces, p.Gutter, p.ScrollMarks = v.replaces, v.gutter, v.scrollMark
 	p.Conceals, p.CursorLineOverlay = v.conceals, v.cursorLine
-	p.ExtraRows, p.SoftBreaks = v.extraRows, v.softBreaks
+	if st.HasRows(id) {
+		// The row hooks make the pane count the rows of the document for its scrollbar, so
+		// they are wired only while there are rows to count.
+		p.ExtraRows, p.SoftBreaks = v.extraRows, v.softBreaks
+	}
 	if len(m.plug.folds.byBuffer) > 0 {
 		p.PluginFolds = func() ([]fold.Range, map[int]bool, map[int]string) { return m.plugFolds(doc) }
 	}

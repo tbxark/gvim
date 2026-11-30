@@ -165,15 +165,12 @@ func (t *Tree) ScanFilter() (exclusions, inclusions []string) {
 	return slices.Clone(t.scanExclusions), slices.Clone(t.scanInclusions)
 }
 
-// SetScanFilter sets the file_scan_exclusions/file_scan_inclusions lists and
-// reloads, since a changed pattern changes which entries the disk scan keeps.
+// SetScanFilter sets the file_scan_exclusions/file_scan_inclusions lists. A changed
+// pattern changes which entries the disk scan keeps, but it reads nothing: the next
+// Reload, or a SnapshotFor read and its Apply, scans with the new lists.
 func (t *Tree) SetScanFilter(exclusions, inclusions []string) {
-	if slices.Equal(t.scanExclusions, exclusions) && slices.Equal(t.scanInclusions, inclusions) {
-		return
-	}
 	t.scanExclusions = slices.Clone(exclusions)
 	t.scanInclusions = slices.Clone(inclusions)
-	_ = t.Reload()
 }
 
 // CompactDirectories reports whether compact-directory rendering is on: a folder
@@ -201,13 +198,10 @@ func (t *Tree) RespectGitignore() bool {
 	return t.respectGitignore == nil || *t.respectGitignore
 }
 
-// SetRespectGitignore sets whether gitignore is respected.
+// SetRespectGitignore sets whether gitignore is respected. Like SetScanFilter it
+// reads nothing; the next scan marks the ignored entries with it.
 func (t *Tree) SetRespectGitignore(v bool) {
-	if t.respectGitignore != nil && *t.respectGitignore == v {
-		return
-	}
 	t.respectGitignore = &v
-	_ = t.Reload()
 }
 
 // CustomIgnorePatterns returns the configured custom wildcard ignore patterns.
@@ -216,12 +210,9 @@ func (t *Tree) CustomIgnorePatterns() []string {
 }
 
 // SetCustomIgnorePatterns sets custom wildcard ignore patterns (e.g. *.log, build/).
+// Like SetScanFilter it reads nothing; the next scan applies them.
 func (t *Tree) SetCustomIgnorePatterns(pats []string) {
-	if slices.Equal(t.customIgnorePatterns, pats) {
-		return
-	}
 	t.customIgnorePatterns = slices.Clone(pats)
-	_ = t.Reload()
 }
 
 // PreviewTabs reports whether preview tabs are enabled (default true).

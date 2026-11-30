@@ -10,7 +10,7 @@ import (
 // file is not read, so the path can be made up.
 func pathDoc(opts Options, path, text string) *Editor {
 	e := New(opts)
-	e.docs = []*document.Document{document.NewDocument(path, text)}
+	setTabs(e, document.NewDocument(path, text))
 	e.switchTo(0)
 	return e
 }

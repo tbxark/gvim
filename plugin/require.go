@@ -32,6 +32,8 @@ func moduleNameOK(name string) bool {
 // requireFind is go.find of the prelude's require. For a module that is already loaded (or
 // is being loaded: a cycle yields true) it returns nil and the value; otherwise it
 // returns the loader function, which the prelude runs in Lua so a module may await.
+// The load belongs to the running task: when that task ends without go.done (cancelled,
+// timed out), retire forgets the load, so the module can be required again.
 //
 // Resolution order: (1) host modules "gvim" and "gvim.<area>", also the
 // bundled library modules "gvim.<name>" (cannot be overridden); (2) plugin-local files
@@ -47,7 +49,7 @@ func (p *plugin) requireFind(L *lua.LState) int {
 		L.Push(v)
 		return 2
 	}
-	if p.loading[name] {
+	if p.loading[name] != nil {
 		L.Push(lua.LNil)
 		L.Push(lua.LTrue)
 		return 2
@@ -58,15 +60,14 @@ func (p *plugin) requireFind(L *lua.LState) int {
 		L.Push(v)
 		return 2
 	}
-	if p.reqDepth >= maxRequireDepth {
+	if len(p.loading) >= maxRequireDepth {
 		L.RaiseError("module nesting too deep (limit %d) at %q", maxRequireDepth, name)
 	}
 	proto, err := p.moduleProto(name)
 	if err != nil {
 		L.RaiseError("%s", err.Error())
 	}
-	p.loading[name] = true
-	p.reqDepth++
+	p.loading[name] = p.r.curTask
 	L.Push(L.NewFunctionFromProto(proto))
 	return 1
 }
@@ -76,7 +77,6 @@ func (p *plugin) requireDone(L *lua.LState) int {
 	name := L.CheckString(1)
 	ok := L.ToBool(2)
 	delete(p.loading, name)
-	p.reqDepth--
 	if !ok {
 		return 0
 	}

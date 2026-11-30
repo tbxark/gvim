@@ -4,8 +4,11 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/tbxark/gvim/config"
 )
 
 // userConfigPath writes body as a user config file in a temp directory and
@@ -126,6 +129,64 @@ func TestKeymapNamesReturnsClone(t *testing.T) {
 	for _, name := range KeymapNames() {
 		if !strings.Contains(err.Error(), name) {
 			t.Errorf("error %q does not list keymap %q", err, name)
+		}
+	}
+}
+
+// TestLoadShowsEverySetting checks that config show prints every key of the settings
+// schema with the value the Settings page shows for it. The output is a hand-kept
+// mirror of the schema, so a key added to the schema must not silently drop out of it.
+// A key whose value encodes to an empty string or null may be omitted.
+func TestLoadShowsEverySetting(t *testing.T) {
+	path := userConfigPath(t, "{}")
+	root := t.TempDir()
+	view, err := Load(root, Options{Config: path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, _, err := config.Load(config.Options{Root: root, UserFile: path, Untrusted: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var shown map[string]any
+	if err := json.Unmarshal(view.JSON, &shown); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range config.Settings() {
+		if s.Kind == config.SettingPage || s.Value(cfg) == "" {
+			// A page row has no single value, and an unset value (the keymap) is
+			// shown resolved, not as the schema encodes it.
+			continue
+		}
+		raw, err := s.Encode(s.Value(cfg))
+		if err != nil {
+			t.Errorf("%s: encode %q: %v", s.Key(), s.Value(cfg), err)
+			continue
+		}
+		var want any
+		if err := json.Unmarshal(raw, &want); err != nil {
+			t.Fatalf("%s: %v", s.Key(), err)
+		}
+		var got any = shown
+		found := true
+		for _, k := range s.Path {
+			m, ok := got.(map[string]any)
+			if !ok {
+				found = false
+				break
+			}
+			if got, found = m[k]; !found {
+				break
+			}
+		}
+		if !found {
+			if want != nil && want != "" {
+				t.Errorf("%s is missing from config show (want %v)", s.Key(), want)
+			}
+			continue
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("%s = %v in config show, want %v", s.Key(), got, want)
 		}
 	}
 }

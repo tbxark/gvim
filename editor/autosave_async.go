@@ -8,10 +8,12 @@ import (
 
 // PlanAutoSave prepares the saves that AutoSave would make at now, and records now
 // as the time of the last auto-save. It changes no file. Each named, modified,
-// writable document gets a job. The save-time options (trailing whitespace and the
-// final newline) are applied to its buffer here, as a save applies them. Untitled
-// and read-only documents get no job. With auto-save off it returns nil and records
-// no time. The caller runs the jobs with Run, then passes the results to ApplySaves.
+// writable document gets a job. The buffer is written as it is: the save-time options
+// (trailing whitespace and the final newline) are not applied, because an auto-save
+// fires while the user types and would delete the blank just typed at the caret (Fresh
+// does not apply them either). Untitled and read-only documents get no job. With
+// auto-save off it returns nil and records no time. The caller runs the jobs with
+// Run, then passes the results to ApplySaves.
 func (e *Editor) PlanAutoSave(now time.Time) []document.SaveJob {
 	if e.opts.AutoSaveInterval <= 0 {
 		return nil
@@ -22,7 +24,7 @@ func (e *Editor) PlanAutoSave(now time.Time) []document.SaveJob {
 		if d.Ext().Virtual || d.Untitled() || d.ReadOnly() || d.LargeState() != nil || !d.Modified() {
 			continue
 		}
-		jobs = append(jobs, d.PlanSave(d.Path, e.opts.saveOptions()))
+		jobs = append(jobs, d.PlanSave(d.Path, document.SaveOptions{}))
 	}
 	return jobs
 }

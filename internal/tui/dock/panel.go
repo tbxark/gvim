@@ -123,12 +123,19 @@ type Panel struct {
 	// file, with no shell behind it (see transcript.go).
 	restored bool
 
-	live     bool                   // Updates is open, so screen changes still arrive
-	armed    bool                   // a wait for the next output or the exit is in flight
-	applied  shellSize              // the size the shell was last given
-	resizing bool                   // a resize is in flight
-	queue    []func(Terminal) error // input for the shell, in the order it was typed
-	writing  bool                   // a batch from queue is in flight
+	live  bool // Updates is open, so screen changes still arrive
+	armed bool // a wait for the next output or the exit is in flight
+	// shown ends an exit-only wait (armed while the tab is not on show) when the tab
+	// comes on show, so Sync can arm the wait for output; nil while the wait in
+	// flight watches the output too.
+	shown chan struct{}
+	// background is set by Tabs for a tab that is not the active one: its screen
+	// is not drawn, so its output does not wake the UI.
+	background bool
+	applied    shellSize              // the size the shell was last given
+	resizing   bool                   // a resize is in flight
+	queue      []func(Terminal) error // input for the shell, in the order it was typed
+	writing    bool                   // a batch from queue is in flight
 }
 
 // startedMsg is the result of a start. term is nil when err is set.
@@ -565,6 +572,7 @@ func (p *Panel) Update(msg tea.Msg) (tea.Cmd, bool) {
 		}
 		p.applied = shellSize{msg.cols, msg.rows}
 		p.armed, p.resizing, p.writing = false, false, false
+		p.shown = nil
 		p.queue = nil
 		// The replacement session starts with the dock's current combined focus
 		// state (a focus call may have happened before this session existed).
@@ -604,6 +612,11 @@ func (p *Panel) Update(msg tea.Msg) (tea.Cmd, bool) {
 				p.scroll = scrollState{}
 				p.clearSelection()
 			}
+		}
+		return nil, true
+	case rewaitMsg:
+		if msg.gen == p.gen {
+			p.armed = false
 		}
 		return nil, true
 	case exitMsg:
@@ -853,11 +866,25 @@ func (p *Panel) PasteClipboard() tea.Cmd {
 
 // Close ends the shell. The root calls it when the program ends.
 func (p *Panel) Close() {
+	if cmd := p.release(); cmd != nil {
+		cmd()
+	}
+}
+
+// release detaches the shell as Close does and returns the command that closes it,
+// or nil when the panel holds none: a close waits until the child is reaped, which
+// must not block Update.
+func (p *Panel) release() tea.Cmd {
 	p.scroll = scrollState{}
 	p.clearSelection()
-	if p.term != nil {
-		_ = p.term.Close()
-		p.term = nil
+	old := p.term
+	if old == nil {
+		return nil
+	}
+	p.term = nil
+	return func() tea.Msg {
+		_ = old.Close()
+		return nil
 	}
 }
 
@@ -891,10 +918,23 @@ func (p *Panel) Sync() tea.Cmd {
 	// One wait is in flight at a time. It returns at the next screen change, or at
 	// the exit until the exit is seen. The exit is watched apart from the output, so
 	// a child that exits while a background job still holds the PTY is seen as
-	// exited.
-	if !p.armed && (p.live || !p.exited) {
+	// exited. The output is watched only while the tab is on show: a hidden dock's
+	// or a background tab's screen change would only wake the UI for a frame that
+	// does not show it. Such a tab's exit-only wait ends when the tab is shown, the
+	// wait is armed again with the output, and a change it missed is still pending
+	// on Updates then.
+	onShow := p.open && !p.background
+	if p.armed && p.shown != nil && onShow {
+		close(p.shown)
+		p.shown = nil
+	}
+	if !p.armed && ((p.live && onShow) || !p.exited) {
 		p.armed = true
-		cmds = append(cmds, waitEvent(t, gen, p.live, !p.exited))
+		p.shown = nil
+		if !onShow {
+			p.shown = make(chan struct{})
+		}
+		cmds = append(cmds, waitEvent(t, gen, p.live && onShow, !p.exited, p.shown))
 	}
 	if cols, rows := p.contentSize(); cols > 0 && !p.resizing && (shellSize{cols, rows}) != p.applied {
 		p.resizing = true
@@ -922,10 +962,15 @@ func (p *Panel) Sync() tea.Cmd {
 	return tea.Batch(cmds...)
 }
 
+// rewaitMsg ends an exit-only wait because its tab came on show: the next Sync arms
+// the wait again, now for the output too.
+type rewaitMsg struct{ gen int }
+
 // waitEvent waits for the next screen change of t when live is set, and for the exit
 // of t when watchExit is set. At least one of them is set. A closed Updates channel
-// reports the end of the output.
-func waitEvent(t Terminal, gen int, live, watchExit bool) tea.Cmd {
+// reports the end of the output. A close of shown (nil for none) ends the wait with
+// a rewaitMsg.
+func waitEvent(t Terminal, gen int, live, watchExit bool, shown <-chan struct{}) tea.Cmd {
 	return func() tea.Msg {
 		var updates <-chan struct{}
 		if live {
@@ -936,6 +981,8 @@ func waitEvent(t Terminal, gen int, live, watchExit bool) tea.Cmd {
 			done = t.Done()
 		}
 		select {
+		case <-shown:
+			return rewaitMsg{gen: gen}
 		case _, ok := <-updates:
 			return outputMsg{gen: gen, ended: !ok}
 		case <-done:

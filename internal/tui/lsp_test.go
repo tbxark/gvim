@@ -1153,6 +1153,76 @@ func TestLSPCodeActionAppliesThroughTheThreeWays(t *testing.T) {
 	}
 }
 
+// TestLSPRequestEditIsRefusedWhenTheDocumentChanged checks the rename and code-action
+// edits: they were computed against the text the request saw, so an edit typed while
+// the request ran refuses the whole edit with a notice, and an unchanged document is
+// edited with the request's version as the expected version.
+func TestLSPRequestEditIsRefusedWhenTheDocumentChanged(t *testing.T) {
+	edit := WorkspaceEdit{Ops: []WorkspaceOp{{Kind: WorkspaceOpText, Path: "/p/a.go",
+		Edits: []document.LSPEdit{{From: buffer.Pos{}, To: buffer.Pos{Col: 9}, Text: "package b"}}}}}
+	chooseAction := func(lt *lspTest) {
+		_, cmd := lt.m.Update(deliver(popupCmd(lt.popup(), tea.KeyPressMsg{Code: tea.KeyEnter}))[0])
+		lt.settle(cmd, 6)
+	}
+	asks := []struct {
+		name string
+		run  func(lt *lspTest, between func())
+	}{
+		{"rename", func(lt *lspTest, between func()) {
+			lt.port.renames = edit
+			lt.act("lsp_rename")
+			lt.feed(tea.KeyPressMsg{Code: 'n', Text: "n"})
+			var replies []tea.Msg
+			for _, msg := range lt.feed(tea.KeyPressMsg{Code: tea.KeyEnter}) {
+				replies = append(replies, lt.feed(msg)...)
+			}
+			between()
+			lt.runMsgs(replies)
+		}},
+		{"code action", func(lt *lspTest, between func()) {
+			lt.port.actions = []CodeAction{{Title: "Fix", Edit: &edit}}
+			replies := lt.act("lsp_code_actions")
+			between()
+			lt.runMsgs(replies)
+			chooseAction(lt)
+		}},
+		{"resolved code action", func(lt *lspTest, between func()) {
+			lt.port.actions = []CodeAction{{Title: "Extract", NeedsResolve: true}}
+			lt.port.resolveTo = CodeAction{Title: "Extract", Edit: &edit}
+			replies := lt.act("lsp_code_actions")
+			between()
+			lt.runMsgs(replies)
+			chooseAction(lt)
+		}},
+	}
+	for _, ask := range asks {
+		for _, changed := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s changed=%v", ask.name, changed), func(t *testing.T) {
+				port := newFakeLSP("go")
+				lt := newLSPTest(t, port, &lspTab{path: "/p/a.go", lines: []string{"package a"}})
+				lt.open()
+				asked := document.Version{Ver: 1}
+				lt.ed.version, lt.ed.versionOK = asked, true
+				ask.run(lt, func() {
+					if changed {
+						lt.ed.version = document.Version{Ver: 2}
+					}
+				})
+				applied := lt.ed.applied["/p/a.go"]
+				if changed {
+					if len(applied) != 0 || !strings.Contains(lt.m.notice, "changed") {
+						t.Fatalf("applied = %+v, notice %q; want nothing applied and a notice", applied, lt.m.notice)
+					}
+					return
+				}
+				if len(applied) != 1 || lt.ed.expect == nil || *lt.ed.expect != asked {
+					t.Fatalf("applied = %+v with expect %v, want the edit at the request's version %v", applied, lt.ed.expect, asked)
+				}
+			})
+		}
+	}
+}
+
 func TestJumpToNextAndPreviousErrorWrap(t *testing.T) {
 	port := newFakeLSP("go")
 	lt := newLSPTest(t, port, &lspTab{path: "/p/a.go", lines: []string{"a", "b", "c", "d", "e", "f"}})
@@ -1282,6 +1352,45 @@ func TestLSPToggleForBufferClosesAndKeepsItClosed(t *testing.T) {
 	lt.touch()
 	if len(port.opens) != 2 {
 		t.Fatalf("opens = %v, want the buffer reopened when toggled on", port.opens)
+	}
+}
+
+// TestLSPLateOpenOfAGoneDocumentIsClosed checks a document that goes away while its
+// didOpen is in flight: no close races the open, and the open's reply closes the
+// document the server now holds, so nothing is left open on the server.
+func TestLSPLateOpenOfAGoneDocumentIsClosed(t *testing.T) {
+	tests := []struct {
+		name string
+		gone func(lt *lspTest)
+	}{
+		{"the tab is closed", func(lt *lspTest) { lt.ed.tabs = lt.ed.tabs[:1]; lt.ed.active = 0; lt.touch() }},
+		{"LSP is toggled off", func(lt *lspTest) { lt.act("lsp_toggle_for_buffer") }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			port := newFakeLSP("go")
+			lt := newLSPTest(t, port, &lspTab{path: "/p/a.go", lines: []string{"package a"}})
+			lt.open()
+			lt.ed.tabs = append(lt.ed.tabs, &lspTab{path: "/p/b.go", lines: []string{"package b"}})
+			lt.ed.active = 1
+			var opened *lspOpenedMsg
+			for _, msg := range deliver(lt.touchCmd()) {
+				if o, ok := msg.(lspOpenedMsg); ok && o.path == "/p/b.go" {
+					opened = &o
+				}
+			}
+			if opened == nil {
+				t.Fatal("the new tab was not opened")
+			}
+			tt.gone(lt)
+			if slices.Contains(port.closes, "/p/b.go") {
+				t.Fatalf("closes = %v before the open replied, want no close racing the open", port.closes)
+			}
+			lt.settle(func() tea.Msg { return *opened }, 3)
+			if got := port.closes; len(got) != 1 || got[0] != "/p/b.go" {
+				t.Fatalf("closes = %v after the late open, want /p/b.go closed once", got)
+			}
+		})
 	}
 }
 

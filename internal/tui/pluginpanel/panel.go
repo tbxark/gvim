@@ -148,6 +148,7 @@ type focusRef struct {
 	key  string
 	path string
 	kind pluginapi.WidgetKind
+	rows int // rows of a list or tree window at the last draw, for page moves
 }
 
 // Panel is one mounted declarative widget panel.
@@ -173,9 +174,8 @@ type Panel struct {
 	rect Rect
 	// lastMouse is the cell of the latest mouse_move, so a move within a cell is not
 	// reported twice; haveMouse says it was set.
-	lastMouse       int
-	haveMouse       bool
-	lastVisibleRows int // rows of the last list/tree window, for page moves
+	lastMouse int
+	haveMouse bool
 
 	// page mode: pageTop is the first content row shown, contentRows the content height of
 	// the last draw.

@@ -52,7 +52,7 @@ func TestTerminalTabCommands(t *testing.T) {
 	if got := m.dock.Count(); got != 1 {
 		t.Fatalf("tabs after close = %d, want 1", got)
 	}
-	if !starter.terms[1].closed {
+	if !starter.terms[1].isClosed() {
 		t.Fatal("closing the tab did not close its shell")
 	}
 	dockRun(t, m, "terminal_tab_close")

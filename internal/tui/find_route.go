@@ -337,7 +337,7 @@ func (m *Model) findNavigate(forward bool) {
 		return
 	}
 	h := findHost{m: m}
-	matches, err := h.Find(q)
+	matches, err := m.cachedFindMatches(h, m.ed.Active(), q)
 	if err != nil {
 		m.notice = err.Error()
 		return
@@ -420,7 +420,7 @@ func (m *Model) findSelection(forward bool) {
 		m.afterLargeFind(h, match, found, scanned, err, at, forward)
 		return
 	}
-	matches, err := h.Find(m.findBar.Query())
+	matches, err := m.cachedFindMatches(h, m.ed.Active(), m.findBar.Query())
 	if err != nil {
 		m.notice = err.Error()
 		return
@@ -457,7 +457,7 @@ func (m *Model) onFindMatch() bool {
 		match, found, _, _, err := ss.FindNext(m.findBar.Query(), buffer.Pos{Line: at.Line, Col: at.Col + 1}, true, search.Cursor{})
 		return err == nil && found && !at.Less(match.Start) && !match.End.Less(at)
 	}
-	matches, err := h.Find(m.findBar.Query())
+	matches, err := m.cachedFindMatches(h, m.ed.Active(), m.findBar.Query())
 	if err != nil {
 		return false
 	}

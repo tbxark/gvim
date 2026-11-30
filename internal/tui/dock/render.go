@@ -323,7 +323,7 @@ func (p *Panel) Caret(l frame.Layout) (x, y int, ok bool) {
 	if !l.DockOn || p.term == nil || p.exited || p.scroll.on {
 		return 0, 0, false
 	}
-	c := p.term.Screen().Cursor
+	c := p.term.Cursor()
 	if !c.Visible || c.Col < 0 || c.Col >= l.EditorW || c.Row < 0 || c.Row >= l.DockH-1 {
 		return 0, 0, false
 	}

@@ -48,3 +48,36 @@ func TestThumbReachesTheBottomOnTheLastPage(t *testing.T) {
 		}
 	}
 }
+
+// TestTopAtInvertsThumbMax checks TopAt is the inverse of ThumbMax: the top it gives for a
+// track row puts the thumb's centre on that row, the first row is the first page and the last
+// row is the last page. When the view has fewer tops than the track has positions, the
+// thumb starts at the nearest position at or after the wanted one.
+func TestTopAtInvertsThumbMax(t *testing.T) {
+	t.Parallel()
+	for lines := 1; lines <= 80; lines++ {
+		for h := 1; h <= 12 && h < lines; h++ {
+			for _, maxTop := range []int{lines - h, (lines - h + 1) / 2, lines + 5} {
+				_, length := ThumbMax(lines, h, 0, maxTop)
+				span := h - length
+				for row := -2; row < h+2; row++ {
+					top := TopAt(row, lines, h, maxTop)
+					if top < 0 || top > maxTop {
+						t.Fatalf("TopAt(%d,%d,%d,%d) = %d, outside 0..%d", row, lines, h, maxTop, top, maxTop)
+					}
+					start, _ := ThumbMax(lines, h, top, maxTop)
+					want := Clamp(row-length/2, 0, span)
+					if start < want || (maxTop >= span && start != want) {
+						t.Fatalf("TopAt(%d,%d,%d,%d) = %d puts the thumb at %d, want %d", row, lines, h, maxTop, top, start, want)
+					}
+				}
+				if top := TopAt(h-1, lines, h, maxTop); span > 0 && top != maxTop {
+					t.Fatalf("TopAt(last row,%d,%d,%d) = %d, want the last page %d", lines, h, maxTop, top, maxTop)
+				}
+			}
+		}
+	}
+	if top := TopAt(3, 10, 20, 0); top != 0 {
+		t.Fatalf("TopAt with nothing to scroll = %d, want 0", top)
+	}
+}

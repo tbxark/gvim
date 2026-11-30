@@ -7,7 +7,7 @@ import (
 	"github.com/tbxark/gvim/buffer"
 )
 
-// ErrNoMatch is returned by Replace when m is not a match of q in the buffer
+// ErrNoMatch is returned by ReplaceAt when m is not a match of q in the buffer
 // as it is now, for example because the text changed after Find.
 var ErrNoMatch = errors.New("search: no match of the query at the given position")
 
@@ -52,42 +52,23 @@ func DecisionFromKey(key rune) (Decision, bool) {
 	return DecisionSkip, false
 }
 
-// Replace replaces the match m of q in b with repl and returns the text that
-// was inserted. In regex mode repl is expanded with regexp.Expand, so $1 and
-// ${name} refer to the captures of m. In literal mode repl is inserted as is.
-// The edit is one undo group, so one Undo reverts it and one Redo reapplies
-// it. If m is not a current match of q, Replace returns ErrNoMatch and changes
-// nothing.
-func Replace(b *buffer.Buffer, q Query, repl string, m Match) (string, error) {
-	r, err := run(b, q)
-	if err != nil {
-		return "", err
-	}
-	for _, h := range r.hits {
-		if h.Match == m {
-			text := r.expansion(h, q, repl)
-			b.Group(func() { apply(b, m, text) })
-			return text, nil
-		}
-	}
-	return "", ErrNoMatch
-}
-
-// ReplaceAt is Replace for a buffer of any size, a large one included. It
-// replaces the match m of q in b with repl, as one undo group, and returns the
-// text that was inserted. It reads only the lines that m covers, so it does not
-// need the match list that Replace builds from the whole buffer; m is usually
-// one of the matches of a Scan or the result of FindNextAt.
+// ReplaceAt replaces the match m of q in b with repl, in a buffer of any size, a
+// large one included, and returns the text that was inserted. In regex mode repl
+// is expanded with regexp.Expand, so $1 and ${name} refer to the captures of m.
+// In literal mode repl is inserted as is. The edit is one undo group, so one Undo
+// reverts it and one Redo reapplies it. It reads only the lines that m covers, so
+// it does not list the matches of the whole buffer; m is usually one of the
+// matches of Find or a Scan, or the result of FindNextAt.
 //
 // m must be a match of q in the text of its own lines, as Find sees them. The
 // text outside those lines can change which matches Find would list (a match
 // that overlaps an earlier one is not listed there), which ReplaceAt does not
-// see. A regex is expanded as Replace does.
+// see.
 //
-// If m is not such a match, or the query is empty, it returns ErrNoMatch. A
-// match whose lines are over 4 MiB together returns ErrMatchTooLarge, and a line
-// of a large buffer that is longer than the buffer reads returns
-// buffer.ErrLineTooLong. When a large buffer refuses the edit (a line that
+// If m is not such a match, or the query is empty, it returns ErrNoMatch and
+// changes nothing. A match whose lines are over 4 MiB together returns
+// ErrMatchTooLarge, and a line of a large buffer that is longer than the buffer
+// reads returns buffer.ErrLineTooLong. When a large buffer refuses the edit (a line that
 // cannot be edited, too many unsaved changes), the text is unchanged and the
 // reason is returned. A pattern that does not compile returns an error.
 func ReplaceAt(b *buffer.Buffer, q Query, repl string, m Match) (string, error) {

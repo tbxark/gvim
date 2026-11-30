@@ -44,10 +44,16 @@ func (d *Document) SetReadOnly(ro bool) { d.readOnly = ro }
 func (d *Document) SetLanguage(name string) { d.language = name }
 
 // FoldedLines returns the start lines of the collapsed folds of d.
-func (d *Document) FoldedLines() map[int]bool { return d.folded }
+func (d *Document) FoldedLines() map[int]bool {
+	d.syncFolded()
+	return d.folded
+}
 
-// SetFoldedLines replaces the collapsed folds of d.
-func (d *Document) SetFoldedLines(folded map[int]bool) { d.folded = folded }
+// SetFoldedLines replaces the collapsed folds of d, as start lines of the text now.
+func (d *Document) SetFoldedLines(folded map[int]bool) {
+	d.folded = folded
+	d.foldedBuf, d.foldedSerial = d.Buffer, d.Buffer.EditSerial()
+}
 
 // SetPreview sets whether d is a preview tab.
 func (d *Document) SetPreview(preview bool) { d.preview = preview }
@@ -84,10 +90,3 @@ func (j SaveJob) LargeSave() *LargeSave { return j.large }
 
 // Err returns the error that makes the job write nothing, or nil.
 func (j SaveJob) Err() error { return j.err }
-
-// WithErr returns r with err as its failure, for the callers that build a
-// failed result by hand (the tests and the ApplySaves callers).
-func (r SaveResult) WithErr(err error) SaveResult {
-	r.err = err
-	return r
-}

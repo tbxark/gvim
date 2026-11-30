@@ -58,12 +58,11 @@ type workspaceExtractTargetPort interface {
 	ExtractTerminalTabTo(id string) (WorkspaceCmd, error)
 }
 
-// ExtractTerminalRef names one dock terminal tab in a mixed extract selection. Index
-// is the tab's slot at capture time and Name its saved name ("" for a default-named
-// tab), so the command can verify the tab still exists before closing it.
+// ExtractTerminalRef names one dock terminal tab in a mixed extract selection by its
+// stable, never-reused id, so the command closes exactly the captured tab (or
+// nothing, when it closed meanwhile) whatever other tabs moved or closed.
 type ExtractTerminalRef struct {
-	Index int
-	Name  string
+	ID uint64
 }
 
 // ExtractSelection is the tabs the mixed extract picker selected: file tabs by path
@@ -566,7 +565,6 @@ func (m *Model) openMixedExtractPicker() {
 		return
 	}
 	termRefs := m.TerminalTabRefs()
-	termNames := make(map[int]string, len(termRefs))
 	rows := make([]list.Row, 0, len(m.ed.Tabs())+len(termRefs))
 	for _, t := range m.ed.Tabs() {
 		if t.Path == "" {
@@ -583,8 +581,7 @@ func (m *Model) openMixedExtractPicker() {
 		rows = append(rows, list.Row{Left: left, Right: right, Value: extractFileValue + t.Path})
 	}
 	for _, ref := range termRefs {
-		termNames[ref.Index] = ref.Name
-		rows = append(rows, list.Row{Left: ref.Label, Right: "terminal", Value: extractTerminalValue + strconv.Itoa(ref.Index)})
+		rows = append(rows, list.Row{Left: ref.Label, Right: "terminal", Value: extractTerminalValue + strconv.FormatUint(ref.ID, 10)})
 	}
 	if len(rows) == 0 {
 		m.quietNotice(uiText("gvim.workspace.no_tabs_to_extract", "No tabs to extract"))
@@ -597,11 +594,11 @@ func (m *Model) openMixedExtractPicker() {
 			case strings.HasPrefix(r.Value, extractFileValue):
 				sel.Files = append(sel.Files, strings.TrimPrefix(r.Value, extractFileValue))
 			case strings.HasPrefix(r.Value, extractTerminalValue):
-				idx, err := strconv.Atoi(strings.TrimPrefix(r.Value, extractTerminalValue))
+				id, err := strconv.ParseUint(strings.TrimPrefix(r.Value, extractTerminalValue), 10, 64)
 				if err != nil {
 					continue
 				}
-				sel.Terminals = append(sel.Terminals, ExtractTerminalRef{Index: idx, Name: termNames[idx]})
+				sel.Terminals = append(sel.Terminals, ExtractTerminalRef{ID: id})
 			}
 		}
 		return sel

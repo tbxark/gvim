@@ -764,3 +764,24 @@ func TestOccurrenceHighlightGoesOffWithAnEditUntilTheCaretMoves(t *testing.T) {
 		t.Error("the highlight did not come back after the caret moved")
 	}
 }
+
+// TestWindowTitleTextDropsEscapes checks that a document name cannot carry terminal
+// escapes into the window title: the title escape ends at BEL or ESC, so those and the
+// other control and format characters are removed, and a tab or newline is a blank.
+func TestWindowTitleTextDropsEscapes(t *testing.T) {
+	tests := []struct{ name, in, want string }{
+		{"plain", "main.go", "main.go"},
+		{"bel and osc", "x\a\x1b]52;c;QQ==\a\x1b[2Jy.txt", "x]52;c;QQ==[2Jy.txt"},
+		{"c1 and invalid utf-8", "a\xc2\x9b2Jb\xffc", "a2Jbc"},
+		{"bidi override", "evil\xe2\x80\xaetxt.go", "eviltxt.go"},
+		{"tab and newline", "a\tb\nc", "a b c"},
+		{"wide text", "文件.md", "文件.md"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := windowTitleText(tt.in); got != tt.want {
+				t.Fatalf("windowTitleText(%q) = %q, want %q", tt.in, got, tt.want)
+			}
+		})
+	}
+}

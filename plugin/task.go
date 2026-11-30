@@ -73,6 +73,7 @@ type wait struct {
 	onItem func(pluginapi.Completion)              // intermediate items (More) and stream/final items
 	cancel func()                                  // abandon: unload, panic chord
 	work   bool                                    // counts against the Work quota
+	stop   context.CancelFunc                      // cancels the context of the Work, once the wait is gone
 	vari   bool                                    // the awaiting wrapper takes any number of values
 }
 
@@ -93,6 +94,9 @@ func (r *Runtime) dropWait(w *wait) {
 		return
 	}
 	delete(r.waits, w.token)
+	if w.stop != nil {
+		w.stop()
+	}
 	if w.p != nil {
 		if w.task != nil {
 			w.p.parked--
@@ -271,7 +275,9 @@ func (r *Runtime) runTask(t *task, args []lua.LValue) {
 	p := t.p
 	sl := r.newSlice(p.pctx, r.budget(t.origin))
 	defer sl.finish()
-	if t.origin == originTimer {
+	// Every slice counts for the timer pace (timerpace.go) except the first slice of a
+	// command: that is the call the user (or command.run) made, not a turn of a loop.
+	if t.started || t.origin != originCommand {
 		began := time.Now()
 		defer func() {
 			p.paceRan(max(time.Since(began)-sl.hostTime, 0))
@@ -293,6 +299,13 @@ func (r *Runtime) runTask(t *task, args []lua.LValue) {
 			return
 		}
 		next, parked := r.handleYield(t, sl, res.vals)
+		if t.cancelled { // by the await it served (a strike that suspended the plugin)
+			if !t.done {
+				r.retire(t)
+				r.settleWaiters(t)
+			}
+			return
+		}
 		if parked {
 			return
 		}
@@ -396,7 +409,10 @@ func (r *Runtime) park(t *task, s *parkSpec, variadic bool) error {
 	p.parked++
 	if s.Work != nil {
 		wk := *s.Work
-		wk.Token, wk.Plugin, wk.Gen, wk.Ctx = tok, p.name, p.gen, p.pctx
+		// The Work's own context: a wait that is dropped (the task cancelled or retired) stops
+		// it instead of leaving it running after its quota slot was given back.
+		wk.Ctx, w.stop = context.WithCancel(p.pctx)
+		wk.Token, wk.Plugin, wk.Gen = tok, p.name, p.gen
 		// The closures run on a tea.Cmd goroutine: a panic there would take the editor down, so
 		// it becomes an error completion.
 		if run := wk.Run; run != nil {
@@ -460,6 +476,11 @@ func (r *Runtime) retire(t *task) {
 	p := t.p
 	delete(p.tasks, t)
 	delete(p.roots, t.root)
+	for name, lt := range p.loading {
+		if lt == t { // a module load the task did not finish
+			delete(p.loading, name)
+		}
+	}
 	if t.waiting != 0 {
 		if w := r.waits[t.waiting]; w != nil {
 			r.cancelWait(w)
@@ -497,7 +518,7 @@ func (r *Runtime) cancelTask(t *task) {
 		return
 	}
 	t.cancelled = true
-	if t.running {
+	if t.running || r.curTask == t {
 		return // dropped when the slice ends
 	}
 	r.retire(t)
@@ -678,7 +699,8 @@ func (r *Runtime) notify(p *plugin, level pluginapi.Level, text string) {
 }
 
 // strike records a timeout, panic or memory cancel of p and suspends it at strikeLimit
-// strikes within strikeWindow. It returns the strikes in the window.
+// strikes within strikeWindow; suspending cancels every task of p but keeps its state, so
+// commands started later still run. It returns the strikes in the window.
 func (r *Runtime) strike(p *plugin, why string) (n int, suspended bool) {
 	now := r.now()
 	kept := p.strikes[:0]
@@ -692,14 +714,9 @@ func (r *Runtime) strike(p *plugin, why string) (n int, suspended bool) {
 	if n >= strikeLimit && p.status != statusSuspended && p.status != statusFailed {
 		p.status = statusSuspended
 		r.wantsChanged()
-		for _, it := range p.evq {
-			if it.t != nil && !it.t.done {
-				it.t.cancelled = true
-				if !it.t.running {
-					r.retire(it.t)
-					r.settleWaiters(it.t)
-				}
-			}
+		// Its tasks stop: queued, parked and spawned ones alike (with the Work they wait for).
+		for _, t := range slices.Collect(maps.Keys(p.tasks)) {
+			r.cancelTask(t)
 		}
 		p.evq = nil
 		_ = r.host.SetInputMode(p.name, "")

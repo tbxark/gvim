@@ -27,8 +27,12 @@ type Terminal interface {
 	Paste(text string) error
 	// Resize changes the size of the shell's screen.
 	Resize(cols, rows int) error
-	// Screen is a snapshot of the shell's screen and cursor.
+	// Screen is a snapshot of the shell's screen and cursor. Cursor and Size are its
+	// cursor and size alone, without the copy of every cell, for the reads the dock
+	// makes every frame.
 	Screen() terminal.Screen
+	Cursor() terminal.Cursor
+	Size() (cols, rows int)
 	// AppCursorKeys reports whether the shell has turned on application cursor keys.
 	AppCursorKeys() bool
 	// Updates receives after each screen change. It is closed when the output ends.

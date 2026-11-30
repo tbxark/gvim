@@ -58,10 +58,19 @@ func activeRoot(m *workspaceManager) string {
 // mixedSelection is the selection of one unsaved file tab and one terminal tab.
 func mixedSelection(t *testing.T, m *workspaceManager, path string) tui.ExtractSelection {
 	t.Helper()
-	return tui.ExtractSelection{
-		Files:     []string{path},
-		Terminals: []tui.ExtractTerminalRef{{Index: 0, Name: "shell"}},
+	m.mu.Lock()
+	sess := m.sessions[m.active]
+	m.mu.Unlock()
+	var terms []tui.ExtractTerminalRef
+	for _, ref := range sess.rt.model.TerminalTabRefs() {
+		if ref.Name == "shell" {
+			terms = append(terms, tui.ExtractTerminalRef{ID: ref.ID})
+		}
 	}
+	if len(terms) != 1 {
+		t.Fatalf("the active dock has %d tabs named shell, want 1", len(terms))
+	}
+	return tui.ExtractSelection{Files: []string{path}, Terminals: terms}
 }
 
 // TestMixedExtractToNewWorkspace: the selected file and terminal tabs land in one new
@@ -271,7 +280,7 @@ func TestMixedExtractRefusals(t *testing.T) {
 	if _, err := m.ExtractMixed(tui.ExtractSelection{Files: []string{filepath.Join(root, "gone.txt")}}, "", false); err == nil || !strings.Contains(err.Error(), "not open any more") {
 		t.Fatalf("unknown file = %v", err)
 	}
-	if _, err := m.ExtractMixed(tui.ExtractSelection{Terminals: []tui.ExtractTerminalRef{{Index: 0, Name: "changed"}}}, "", false); err == nil || !strings.Contains(err.Error(), "terminal tab changed") {
+	if _, err := m.ExtractMixed(tui.ExtractSelection{Terminals: []tui.ExtractTerminalRef{{ID: 1 << 40}}}, "", false); err == nil || !strings.Contains(err.Error(), "terminal tab changed") {
 		t.Fatalf("changed terminal = %v", err)
 	}
 	other := t.TempDir()

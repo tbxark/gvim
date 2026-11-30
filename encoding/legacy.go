@@ -49,16 +49,13 @@ func IsBinary(data []byte) bool {
 	if utf16WithoutBOM(sample) != "" {
 		return false
 	}
-	if validUTF8Sample(sample, len(sample) < len(data)) {
-		return slices.ContainsFunc(sample, isBinaryControl)
-	}
 	return slices.ContainsFunc(sample, isBinaryControl)
 }
 
-// validUTF8Sample reports whether sample is valid UTF-8. A sample cut out of a
-// longer file may end inside a character, so then up to 3 trailing bytes that
-// are the start of a character are ignored.
-func validUTF8Sample(sample []byte, truncated bool) bool {
+// ValidUTF8Sample reports whether sample is valid UTF-8. A sample cut out of a
+// longer file (truncated) may end inside a character, so then up to 3 trailing
+// bytes that are the start of a character are ignored.
+func ValidUTF8Sample(sample []byte, truncated bool) bool {
 	if utf8.Valid(sample) {
 		return true
 	}

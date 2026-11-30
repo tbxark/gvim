@@ -56,8 +56,10 @@ func TestSettingsSchemaAndValuesAPI(t *testing.T) {
 		t.Fatalf("default values = %+v", got)
 	}
 	// A user layer and a project layer override the effective values.
-	h.RT.UpdateSettings("cfg", map[string]any{"mode": "slow", "count": float64(7)}, map[string]any{"count": float64(9)})
-	values, _ = h.RT.SettingsValues("cfg")
+	h2 := plugintest.New(t, plugintest.Files{"cfg.lua": settingsPlugin}, plugintest.Options{})
+	h2.Sources[0].Settings, h2.Sources[0].ProjectSettings = map[string]any{"mode": "slow", "count": float64(7)}, map[string]any{"count": float64(9)}
+	h2.Start()
+	values, _ = h2.RT.SettingsValues("cfg")
 	for _, v := range values {
 		switch v.Key {
 		case "mode":

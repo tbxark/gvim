@@ -14,7 +14,6 @@ package app
 import (
 	"errors"
 	"fmt"
-	"sort"
 
 	"github.com/tbxark/gvim/internal/daemon"
 	"github.com/tbxark/gvim/internal/restore"
@@ -76,8 +75,8 @@ func (m *workspaceManager) ExtractMixed(sel tui.ExtractSelection, targetID strin
 	}
 	ext.mru = extractMru(sess.rt.ed, pathsSet)
 	for _, ref := range sel.Terminals {
-		tab, ok := sess.rt.model.TerminalTabStateAt(ref.Index)
-		if !ok || tab.Name != ref.Name {
+		tab, ok := sess.rt.model.TerminalTabState(ref.ID)
+		if !ok {
 			return nil, errors.New("cannot extract: a terminal tab changed; nothing was moved")
 		}
 		ext.terms = append(ext.terms, tab)
@@ -384,8 +383,9 @@ func (m *workspaceManager) runMixedExtractNew(ext *mixedExtract) {
 func (m *workspaceManager) closeMixedSources(ext *mixedExtract, targetID, targetLabel string) {
 	var wait func() error
 	var serr error
+	var releases []func()
 	closedFiles, closedTerms := 0, 0
-	if !m.runOnUI(func() {
+	ran := m.runOnUI(func() {
 		m.mu.Lock()
 		cur := m.sessions[ext.sourceID]
 		activeNow := m.active
@@ -403,20 +403,24 @@ func (m *workspaceManager) closeMixedSources(ext *mixedExtract, targetID, target
 				closedFiles++
 			}
 		}
-		// Terminal indices shift as tabs close: close from the highest index down and
-		// verify each tab's saved name, so a changed tab is skipped rather than
-		// closing the wrong one.
-		refs := append([]tui.ExtractTerminalRef(nil), ext.termRefs...)
-		sort.Slice(refs, func(i, j int) bool { return refs[i].Index > refs[j].Index })
-		for _, ref := range refs {
-			if cur.rt.model.CloseTerminalTabAtForExtract(ref.Index, ref.Name) {
+		// Terminal tabs are closed by their stable ids: a tab that closed meanwhile is
+		// skipped, and no other tab can take its place.
+		for _, ref := range ext.termRefs {
+			if release, ok := cur.rt.model.CloseTerminalTabForExtract(ref.ID); ok {
+				releases = append(releases, release)
 				closedTerms++
 			}
 		}
 		if closedFiles+closedTerms > 0 {
 			m.enqueueCapture(cur)
 		}
-	}) {
+	})
+	// The closed tabs' shells stop here, off the UI goroutine: a close waits for
+	// the child to be reaped.
+	for _, release := range releases {
+		release()
+	}
+	if !ran {
 		m.notify(errors.New("cannot extract: the daemon is not ready; nothing was closed"))
 		return
 	}

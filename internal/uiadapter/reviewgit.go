@@ -5,9 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
-	"os/exec"
 	"path"
 	"path/filepath"
 	"slices"
@@ -39,8 +37,8 @@ const (
 )
 
 // ReviewGit implements tui.ReviewGitPort over a workspace authority.Slot so
-// Review Diff Mode works identically on local and SSH remote workspaces. When
-// Slot is nil (e.g. standalone tests), it runs local git and os.ReadFile.
+// Review Diff Mode works identically on local and SSH remote workspaces. Slot must
+// not be nil: every git run and file read goes through it.
 type ReviewGit struct {
 	Slot   authority.Slot
 	Remote bool
@@ -442,87 +440,16 @@ func (g ReviewGit) runGit(ctx context.Context, cwd string, maxOutput int, args .
 		"GIT_TERMINAL_PROMPT": "0",
 		"LC_ALL":              "C",
 	}
-	if g.Slot != nil {
-		return g.Slot.OneShot().Run(runCtx, argv, hostos.ProcOptions{
-			Cwd:       cwd,
-			Env:       env,
-			Timeout:   reviewGitTimeout,
-			MaxOutput: maxOutput,
-		})
-	}
-	return runLocalGit(runCtx, cwd, maxOutput, env, argv)
-}
-
-func runLocalGit(ctx context.Context, cwd string, maxOutput int, extraEnv map[string]string, argv []string) (hostos.ProcResult, error) {
-	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
-	cmd.Dir = cwd
-	cmd.Env = os.Environ()
-	for k, v := range extraEnv {
-		cmd.Env = append(cmd.Env, k+"="+v)
-	}
-	var stdout, stderr limitedBuffer
-	stdout.limit = maxOutput
-	stderr.limit = 64 << 10
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	err := cmd.Run()
-	res := hostos.ProcResult{
-		Stdout:    stdout.buf.Bytes(),
-		Stderr:    stderr.buf.Bytes(),
-		Truncated: stdout.truncated,
-	}
-	if err != nil {
-		var ee *exec.ExitError
-		if errors.As(err, &ee) {
-			res.Code = ee.ExitCode()
-			return res, nil
-		}
-		return res, err
-	}
-	return res, nil
-}
-
-type limitedBuffer struct {
-	buf       bytes.Buffer
-	limit     int
-	truncated bool
-}
-
-func (b *limitedBuffer) Write(p []byte) (int, error) {
-	if b.limit <= 0 {
-		return b.buf.Write(p)
-	}
-	rem := b.limit - b.buf.Len()
-	if rem <= 0 {
-		b.truncated = true
-		return len(p), nil
-	}
-	if len(p) > rem {
-		_, _ = b.buf.Write(p[:rem])
-		b.truncated = true
-		return len(p), nil
-	}
-	return b.buf.Write(p)
+	return g.Slot.OneShot().Run(runCtx, argv, hostos.ProcOptions{
+		Cwd:       cwd,
+		Env:       env,
+		Timeout:   reviewGitTimeout,
+		MaxOutput: maxOutput,
+	})
 }
 
 func (g ReviewGit) readWorkFile(ctx context.Context, repoRoot, rel string, maxBytes int) ([]byte, bool, error) {
-	abs := g.joinPath(repoRoot, rel)
-	if g.Slot != nil {
-		raw, err := g.Slot.Files().ReadFile(ctx, abs, int64(maxBytes+1))
-		if err != nil {
-			return nil, false, err
-		}
-		if len(raw) > maxBytes {
-			return raw, true, nil
-		}
-		return raw, false, nil
-	}
-	f, err := os.Open(abs)
-	if err != nil {
-		return nil, false, err
-	}
-	defer func() { _ = f.Close() }()
-	raw, err := io.ReadAll(io.LimitReader(f, int64(maxBytes+1)))
+	raw, err := g.Slot.Files().ReadFile(ctx, g.joinPath(repoRoot, rel), int64(maxBytes+1))
 	if err != nil {
 		return nil, false, err
 	}

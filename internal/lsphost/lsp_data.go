@@ -185,7 +185,7 @@ func (p *lspPort) SemanticTokens(path string, firstLine, lastLine int) ([]tui.Se
 	caps := h.Capabilities()
 	legend := caps.SemanticTokensLegend
 	if legend == nil || len(legend.TokenTypes) == 0 {
-		return nil, fmt.Errorf("lsp: %s does not send a semantic token legend", h.Name())
+		return nil, fmt.Errorf("%w: %s does not send a semantic token legend", tui.ErrLSPUnsupported, h.Name())
 	}
 
 	p.mu.Lock()

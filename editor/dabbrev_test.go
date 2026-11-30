@@ -98,10 +98,11 @@ func TestDabbrevExpandCyclesCandidates(t *testing.T) {
 // withDabbrevDocs returns an editor with one tab per text and the given tab active.
 func withDabbrevDocs(active int, texts ...string) *Editor {
 	e := New(Options{Rows: 5, Cols: 80})
-	e.docs = nil
-	for _, text := range texts {
-		e.docs = append(e.docs, document.NewDocument("", text))
+	docs := make([]*document.Document, len(texts))
+	for i, text := range texts {
+		docs[i] = document.NewDocument("", text)
 	}
+	setTabs(e, docs...)
 	e.switchTo(active)
 	return e
 }

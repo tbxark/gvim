@@ -37,9 +37,9 @@ type Unrestored struct {
 // wrong file. Without one the session keeps the single-pane behavior.
 func WriteSession(ed *editor.Editor, dir string, st tui.ExplorerState, kept []session.FileState, layouts ...*session.SplitLayout) error {
 	tabs := ed.Tabs()
-	// The MRU order must be read before the save loop activates every tab; that loop
-	// is what changes the history. The order is mapped to document paths below, never
-	// persisted as runtime identity or tab index.
+	// The MRU order is mapped to document paths below, never persisted as runtime
+	// identity or tab index. The tabs are read with DocAt, so saving changes neither
+	// the history nor the active tab.
 	mruTabs := ed.RecentTabIndices()
 	orig := -1
 	for i, t := range tabs {
@@ -47,17 +47,11 @@ func WriteSession(ed *editor.Editor, dir string, st tui.ExplorerState, kept []se
 			orig = i
 		}
 	}
-	defer func() {
-		if orig >= 0 {
-			ed.ActivateTab(orig)
-		}
-	}()
 	var files, failedStashes []session.FileState
 	savedByTab := make(map[int]int, len(tabs))
 	active := 0
 	for i := range tabs {
-		ed.ActivateTab(i)
-		doc := ed.Active()
+		doc := ed.DocAt(i)
 		if doc == nil || doc.Virtual() || (doc.Path == "" && !doc.Modified()) {
 			continue
 		}

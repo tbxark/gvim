@@ -16,7 +16,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/tbxark/gvim/authority"
@@ -954,7 +953,7 @@ func remoteSourceMatches(text string, q search.Query) []searchpanel.Match {
 	// Display controls/format characters never reach the panel. Searching the clean text
 	// keeps Col/Len in the same coordinates as the painted line (a query containing a
 	// stripped character no longer matches; readable queries are unaffected).
-	clean := cleanRemoteDisplayText(text)
+	clean := textsafe.Clean(text)
 	b := buffer.New(clean)
 	found, err := search.Find(b, q)
 	if err != nil {
@@ -1323,39 +1322,6 @@ func parseRemoteFields(tool, rel, fields string) (remoteSearchHit, bool) {
 	return remoteSearchHit{rel: rel, line: lineNo, text: text}, true
 }
 
-// cleanRemoteDisplayTextWithMap makes match text safe to paint and returns, for every raw
-// rune position (and one past the end), its position in the clean text. It removes invalid
-// UTF-8 bytes and the Cc (control) and Cf (format) categories, which a hostile remote file
-// could use for terminal escape/look-alike/bidi spoofing; tab and newline are kept because
-// they are the normal semantics of a displayed line, and all other readable runes are
-// unchanged. The map lets a match found against the raw line keep its display columns.
-func cleanRemoteDisplayTextWithMap(s string) (string, []int) {
-	runes := make([]rune, 0, len(s))
-	mapping := make([]int, 0, utf8.RuneCountInString(s)+1)
-	clean := 0
-	for len(s) > 0 {
-		mapping = append(mapping, clean)
-		r, size := utf8.DecodeRuneInString(s)
-		if r == utf8.RuneError && size == 1 {
-			s = s[1:]
-			continue
-		}
-		s = s[size:]
-		if r == '\t' || r == '\n' || (!unicode.Is(unicode.Cc, r) && !unicode.Is(unicode.Cf, r)) {
-			runes = append(runes, r)
-			clean++
-		}
-	}
-	mapping = append(mapping, clean)
-	return string(runes), mapping
-}
-
-// cleanRemoteDisplayText is cleanRemoteDisplayTextWithMap without the column map.
-func cleanRemoteDisplayText(s string) string {
-	clean, _ := cleanRemoteDisplayTextWithMap(s)
-	return clean
-}
-
 // remoteLineMatchesCompiled finds the matches on one output line with the same search
 // engine the local project search uses (no IO: the line text came from the remote
 // process). When the engine finds nothing (for example a regex the line split broke), a
@@ -1370,26 +1336,17 @@ func remoteLineMatchesCompiled(cq *search.CompiledQuery, queryText string, lineN
 	// The engine matches the raw line, then the match span is mapped through the display
 	// sanitizer: a control/format rune removed before a match must not shift the painted
 	// highlight (col/len are display-rune coordinates, the same as Text).
-	clean, mapping := cleanRemoteDisplayTextWithMap(line)
+	clean, mapping := textsafe.CleanWithMap(line)
 	var matches []search.Match
 	if cq != nil {
 		matches = cq.FindString(line)
 	}
 	var out []searchpanel.Match
-	mapIndex := func(i int) int {
-		if i < 0 {
-			return 0
-		}
-		if i >= len(mapping) {
-			return mapping[len(mapping)-1]
-		}
-		return mapping[i]
-	}
 	for _, m := range matches {
 		if len(out) >= remaining {
 			break
 		}
-		startCol, endCol := mapIndex(m.Start.Col), mapIndex(m.End.Col)
+		startCol, endCol := textsafe.MapIndex(mapping, m.Start.Col), textsafe.MapIndex(mapping, m.End.Col)
 		if endCol <= startCol {
 			// The whole match was made of stripped characters; there is no readable span
 			// to paint.
@@ -1409,14 +1366,14 @@ func remoteLineMatchesCompiled(cq *search.CompiledQuery, queryText string, lineN
 		// clamped to the sanitized text itself. An entirely stripped line (clean rune
 		// count 0) or a query made only of stripped characters has no readable span:
 		// drop the fallback instead of reporting a highlight outside Text.
-		displayQuery := cleanRemoteDisplayText(queryText)
+		displayQuery := textsafe.Clean(queryText)
 		cleanCount := utf8.RuneCountInString(clean)
 		if cleanCount == 0 || utf8.RuneCountInString(displayQuery) == 0 {
 			return nil
 		}
 		col := 1
 		if byteCol > 1 && byteCol-1 <= len(line) {
-			col = utf8.RuneCountInString(cleanRemoteDisplayText(line[:byteCol-1])) + 1
+			col = utf8.RuneCountInString(textsafe.Clean(line[:byteCol-1])) + 1
 		}
 		if col < 1 {
 			col = 1
@@ -1552,18 +1509,21 @@ func (g *remoteGitGrep) GitGrep(req searchpanel.GitRequest) (searchpanel.GitResu
 	}), nil
 }
 
-// gitGrepNullArgv is gitGrepArgv with git grep's NUL filename/field output: the remote
-// adapter prints path NUL line NUL column NUL text, so a hostile remote file name (newline,
-// colon, ...) cannot spoof a different path or a second field. The local adapter keeps
-// the colon format because its output never crosses the authority boundary.
+// gitGrepNullArgv builds the git grep command line for req: arguments are passed as argv
+// (no shell), pathspecs go after "--" so they are never read as options. --null makes git
+// print path NUL line NUL column NUL text, so a hostile file name (newline, colon, ...)
+// cannot spoof a different path or a second field.
 func gitGrepNullArgv(req searchpanel.GitRequest) []string {
-	base := gitGrepArgv(req)
-	if len(base) < 4 || base[3] != "grep" {
-		return base
+	argv := []string{"git", "-c", "core.quotePath=false", "grep", "--null", "-n", "--column", "-I"}
+	if !req.CaseSensitive {
+		argv = append(argv, "-i")
 	}
-	out := append([]string(nil), base[:4]...)
-	out = append(out, "--null")
-	return append(out, base[4:]...)
+	argv = append(argv, "-e", req.Query)
+	if len(req.Pathspecs) > 0 {
+		argv = append(argv, "--")
+		argv = append(argv, req.Pathspecs...)
+	}
+	return argv
 }
 
 // parseGitGrepNullOutput parses the remote git grep NUL format into whole-file matches,
@@ -1616,12 +1576,12 @@ func parseGitGrepNullOutput(text string, limit, matchLen int, abs func(rel strin
 			continue
 		}
 		rawContent := strings.TrimRight(content, "\r")
-		display := cleanRemoteDisplayText(rawContent)
+		display := textsafe.Clean(rawContent)
 		displayCol := col
 		if col > 1 && col-1 <= len(rawContent) {
 			// git grep --column is a byte column; the displayed line is sanitized, so
 			// convert the prefix to its display-rune column.
-			displayCol = utf8.RuneCountInString(cleanRemoteDisplayText(rawContent[:col-1])) + 1
+			displayCol = utf8.RuneCountInString(textsafe.Clean(rawContent[:col-1])) + 1
 		}
 		length := max(matchLen, 1)
 		if room := utf8.RuneCountInString(display) - displayCol + 1; room > 0 && length > room {

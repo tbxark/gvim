@@ -12,8 +12,8 @@ import (
 	"github.com/tbxark/gvim/outline"
 )
 
-// The Contents section's settings, as plugins.markdown_toc.settings writes them.
-// The defaults are Fresh's markdown_toc defaults.
+// The Contents section's bounds and defaults; the config's contents.* keys set the
+// values (config/contents.go). The defaults are Fresh's markdown_toc defaults.
 const (
 	// DefaultRows is the body rows the section asks for out of the box.
 	DefaultRows = 10
@@ -73,55 +73,6 @@ type Settings struct {
 // rows, opened automatically.
 func DefaultSettings() Settings {
 	return Settings{MaxDepth: DefaultMaxDepth, Follow: FollowCursor, Rows: DefaultRows, AutoOpen: true}
-}
-
-// ParseSettings reads the plugins.markdown_toc.settings object. A missing or
-// invalid key keeps the default; an out-of-range number is clamped to its
-// bounds. The numbers are the float64 a JSON decoder produces, and plain ints.
-func ParseSettings(raw map[string]any) Settings {
-	out := DefaultSettings()
-	for key, v := range raw {
-		switch key {
-		case "max_depth":
-			if n, ok := whole(v); ok {
-				out.MaxDepth = min(max(n, 1), DefaultMaxDepth)
-			}
-		case "follow":
-			if s, ok := v.(string); ok {
-				out.Follow = ParseFollow(s)
-			}
-		case "fold_buffer":
-			if b, ok := v.(bool); ok {
-				out.FoldBuffer = b
-			}
-		case "rows":
-			if n, ok := whole(v); ok {
-				out.Rows = min(max(n, 1), MaxRows)
-			}
-		case "auto_open":
-			if b, ok := v.(bool); ok {
-				out.AutoOpen = b
-			}
-		}
-	}
-	return out
-}
-
-// whole reads a whole number from a decoded setting: JSON gives a float64, a
-// test or a config set directly may give an int.
-func whole(v any) (int, bool) {
-	switch n := v.(type) {
-	case float64:
-		if n != float64(int(n)) {
-			return 0, false
-		}
-		return int(n), true
-	case int:
-		return n, true
-	case int64:
-		return int(n), true
-	}
-	return 0, false
 }
 
 // entry is one visible row of the tree: a heading, its depth in the tree and

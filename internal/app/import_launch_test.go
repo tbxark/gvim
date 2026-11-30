@@ -16,6 +16,8 @@ func (importFakeTerminal) Write(p []byte) (int, error) { return len(p), nil }
 func (importFakeTerminal) Paste(string) error          { return nil }
 func (importFakeTerminal) Resize(int, int) error       { return nil }
 func (importFakeTerminal) Screen() terminal.Screen     { return terminal.NewScreen(0, 0, nil) }
+func (importFakeTerminal) Cursor() terminal.Cursor     { return terminal.Cursor{} }
+func (importFakeTerminal) Size() (cols, rows int)      { return 0, 0 }
 func (importFakeTerminal) AppCursorKeys() bool         { return false }
 func (importFakeTerminal) Updates() <-chan struct{} {
 	ch := make(chan struct{})

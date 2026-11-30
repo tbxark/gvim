@@ -195,7 +195,7 @@ func (b *runtimeBuild) loadConfig() error {
 	if err := configview.CheckFile(opts.Config); err != nil {
 		return err
 	}
-	root, err := resolveRoot(opts.Root)
+	root, err := openRoot(opts.Root)
 	if err != nil {
 		return err
 	}
@@ -381,11 +381,12 @@ func (b *runtimeBuild) chooseAppearance() error {
 	b.themeCat.noColor = opts.Theme == "" && os.Getenv("NO_COLOR") != ""
 	b.th, b.themeRef, b.themeWarn, err = runTheme(b.ctx, opts.Theme, cfg, themeReg)
 	if err != nil {
-		// A URL theme that cannot be fetched or read from its cache falls back to the
-		// default theme with a clear notice instead of failing the start (an offline
-		// first run must still open the editor); other theme errors stay fatal as
-		// before.
-		if theme.IsURLForm(effectiveThemeRef(opts.Theme, cfg)) {
+		// A config theme that does not resolve, and a URL theme that cannot be fetched
+		// or read from its cache, fall back to the default theme with a clear notice
+		// instead of failing the start (an offline first run must still open the
+		// editor), as a bad config keymap does. Only an explicit --theme flag naming a
+		// theme that does not exist stops startup.
+		if opts.Theme == "" || theme.IsURLForm(effectiveThemeRef(opts.Theme, cfg)) {
 			b.themeWarn = fmt.Sprintf("%v; using %q", err, config.DefaultTheme)
 			b.th, err = themeReg.Load(config.DefaultTheme)
 			if err == nil && opts.Theme == "" && os.Getenv("NO_COLOR") != "" {

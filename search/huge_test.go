@@ -2,6 +2,7 @@ package search
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -234,6 +235,37 @@ func TestHugeLineRegexAnchorsIgnoreArtificialWindowEdges(t *testing.T) {
 			if !equalMatches(got, want) {
 				t.Errorf("%+v span %+v: got %v, want %v", q, span, got, want)
 			}
+		}
+	}
+}
+
+// The masked variants of a pattern are made once and reused for every window.
+func TestAnchorMasksAreMadeOnce(t *testing.T) {
+	t.Parallel()
+	re := regexp.MustCompile(`^a|b$`)
+	m := anchorMasks{re: re}
+	tests := []struct {
+		Name                 string
+		StripStart, StripEnd bool
+		Text                 string
+		Want                 bool // the variant matches Text
+	}{
+		{"no mask", false, false, "a", true},
+		{"start masked", true, false, "a", false},
+		{"start masked keeps the end", true, false, "b", true},
+		{"end masked", false, true, "b", false},
+		{"both masked", true, true, "ab", false},
+	}
+	for _, tc := range tests {
+		got := m.get(tc.StripStart, tc.StripEnd)
+		if again := m.get(tc.StripStart, tc.StripEnd); again != got {
+			t.Errorf("%s: a second get made a new pattern", tc.Name)
+		}
+		if (tc.StripStart || tc.StripEnd) == (got == re) {
+			t.Errorf("%s: got the original pattern = %v", tc.Name, got == re)
+		}
+		if got.MatchString(tc.Text) != tc.Want {
+			t.Errorf("%s: %q matches %q = %v, want %v", tc.Name, got, tc.Text, !tc.Want, tc.Want)
 		}
 	}
 }

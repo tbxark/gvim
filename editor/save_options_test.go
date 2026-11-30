@@ -87,8 +87,8 @@ func TestSaveOptionsLeaveBufferMatchingSavedText(t *testing.T) {
 	if d.Modified() {
 		t.Fatal("document reports Modified after a save")
 	}
-	if changed := d.LinesChangedSinceSave(); changed != nil {
-		t.Fatalf("LinesChangedSinceSave() after save = %v, want nil", changed)
+	if changed := changedLines(d); changed != nil {
+		t.Fatalf("changedLines after save = %v, want nil", changed)
 	}
 }
 

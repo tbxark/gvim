@@ -5,7 +5,6 @@ package terminal
 import (
 	"bytes"
 	"context"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -20,13 +19,13 @@ import (
 // Fresh reads tcgetpgrp(master) and (on Linux) /proc/<pgid>/comm once a second and
 // combines that command name with the program's OSC title. gvim does the same for
 // a local Unix PTY, with bounded, non-blocking introspection: the syscall is a
-// single ioctl, the name read is capped, and the fallback on platforms without
-// /proc (macOS, the BSDs) spawns ps with a timeout. The dock calls this from a
-// tea.Cmd, never from Update.
+// single ioctl, the name read is capped (/proc on Linux, the kern.proc.pid sysctl
+// on macOS, see procName), and the last resort where neither answers (the BSDs)
+// spawns ps with a timeout. The dock calls this from a tea.Cmd, never from Update.
 
 const (
-	// foregroundProcessTimeout bounds the ps fallback (the ioctl and the /proc read
-	// are not interruptible but are local and tiny).
+	// foregroundProcessTimeout bounds the ps fallback (the ioctl and the procName
+	// read are not interruptible but are local and tiny).
 	foregroundProcessTimeout = 500 * time.Millisecond
 	// maxForegroundProcessBytes caps one process-name read.
 	maxForegroundProcessBytes = 256
@@ -42,8 +41,8 @@ func (p *unixPTY) foregroundProcessName() (string, bool) {
 		return "", false
 	}
 	// The ioctl reads the kernel's foreground process group of the master. Keep the
-	// read lock only for this call: Close must not race a reused fd, but the /proc
-	// or ps lookup below uses the pgid alone.
+	// read lock only for this call: Close must not race a reused fd, but the name
+	// lookup below uses the pgid alone.
 	// SyscallConn, not Fd: Fd would put the master in blocking mode, and Close could
 	// then no longer interrupt the output reader.
 	pgid, err := -1, error(nil)
@@ -65,27 +64,13 @@ func (p *unixPTY) foregroundProcessName() (string, bool) {
 	return name, true
 }
 
-// foregroundNameOf resolves a process group id to a program name: /proc on Linux,
-// a bounded ps elsewhere (and as a Linux fallback when /proc is unavailable).
+// foregroundNameOf resolves a process group id to a program name: the platform's
+// procName read without spawning anything, else a bounded ps as the last resort.
 func foregroundNameOf(pgid int) string {
-	if name := readProcComm(pgid); name != "" {
+	if name := procName(pgid); name != "" {
 		return name
 	}
 	return psComm(pgid)
-}
-
-// readProcComm reads /proc/<pgid>/comm, bounded and without spawning anything.
-func readProcComm(pgid int) string {
-	f, err := os.Open("/proc/" + strconv.Itoa(pgid) + "/comm")
-	if err != nil {
-		return ""
-	}
-	defer func() { _ = f.Close() }()
-	b, err := io.ReadAll(io.LimitReader(f, maxForegroundProcessBytes))
-	if err != nil {
-		return ""
-	}
-	return strings.TrimSpace(string(b))
 }
 
 // cappedWriter keeps the newest max bytes and always reports a full write, so a

@@ -2,6 +2,7 @@ package pluginhost
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/tbxark/gvim/config"
@@ -78,12 +79,14 @@ func TestSwitchKeymapKeepsPluginBindings(t *testing.T) {
 	if got := resolveNormal(t, k, "j", "ctrl", "alt"); got != "hello.jump" {
 		t.Errorf("the plugin binding is lost by the switch: %q", got)
 	}
-	steps, _, err := keybindings.ChordSteps(chord.Chord)
-	if err != nil {
-		t.Fatal(err)
+	// chord.Chord is one canonical step: modifiers, then the key ("ctrl++" for plus).
+	c := chord.Chord
+	i := strings.LastIndex(strings.TrimSuffix(c, "+"), "+")
+	key, mods := c[i+1:], []string(nil)
+	if i > 0 {
+		mods = strings.Split(c[:i], "+")
 	}
-	mods := steps[0]["modifiers"].([]string)
-	if got := resolveNormal(t, k, steps[0]["key"].(string), mods...); got != chord.Action {
+	if got := resolveNormal(t, k, key, mods...); got != chord.Action {
 		t.Errorf("%s = %q, want the emacs preset's %q", chord.Chord, got, chord.Action)
 	}
 	if _, err := pw.Keys("no-such-keymap", bs); err == nil {

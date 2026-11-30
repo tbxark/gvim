@@ -11,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"unicode/utf8"
 )
 
 // ErrLargeFile is returned by an action that cannot work on a document in
@@ -134,24 +133,6 @@ func sampleOf(src buffer.Source) (sample []byte, truncated bool, err error) {
 	return sample, size > int64(len(sample)), nil
 }
 
-// validUTF8Head reports whether head is valid UTF-8. When head was cut out of a longer
-// file, it may end inside a character.
-func validUTF8Head(head []byte, truncated bool) bool {
-	if utf8.Valid(head) {
-		return true
-	}
-	if !truncated {
-		return false
-	}
-	for cut := 1; cut <= utf8.UTFMax-1 && cut < len(head); cut++ {
-		tail := head[len(head)-cut:]
-		if utf8.Valid(head[:len(head)-cut]) && utf8.RuneStart(tail[0]) && !utf8.FullRune(tail) {
-			return true
-		}
-	}
-	return false
-}
-
 // detectEOL is the line ending of data by the rule of splitLineEnding: CRLF
 // only when its breaks outnumber the bare LF breaks.
 func detectEOL(data []byte) string {
@@ -175,10 +156,10 @@ func readSample(path string, src buffer.Source) (sampleInfo, error) {
 	switch {
 	case bytes.HasPrefix(sample, utf8BOM):
 		info.Codec, info.Skip, body = "utf-8-bom", int64(len(utf8BOM)), sample[len(utf8BOM):]
-	case bytes.HasPrefix(sample, []byte{0xff, 0xfe}), bytes.HasPrefix(sample, []byte{0xfe, 0xff}):
+	case hasUTF16BOM(sample):
 		return sampleInfo{}, ErrLargeNeedsFullLoad{Path: path, Size: src.Size(), Codec: encoding.Detect(sample)}
 	}
-	valid := validUTF8Head(body, truncated)
+	valid := encoding.ValidUTF8Sample(body, truncated)
 	if encoding.IsBinary(body) || (valid && bytes.IndexByte(body, 0) >= 0) {
 		more := func(n int64) ([]byte, error) {
 			b := make([]byte, n)

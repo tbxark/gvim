@@ -40,6 +40,9 @@ const (
 	wantCursor
 	wantSelection
 	wantViewport
+	// wantBuffers is no event: the tab list is read so the per-buffer plugin state of a
+	// buffer that closed is dropped while no plugin listens to the tab events.
+	wantBuffers
 
 	// wantList is every event that needs the tab list.
 	wantList = wantOpen | wantClosed | wantActivated | wantDeactivated | wantLanguage | wantModified | wantChanged
@@ -71,7 +74,7 @@ type pluginSnap struct {
 	want   evWant
 	w, h   int
 	active pluginapi.BufferID
-	bufs   []pluginapi.BufferInfo // tab order; only with wantList
+	bufs   []pluginapi.BufferInfo // tab order; only with wantList or wantBuffers
 	caret  snapCaret              // with wantCursor or wantSelection
 	view   snapView               // with wantViewport
 }
@@ -100,7 +103,8 @@ func (m *Model) plugWants(name string) bool {
 	return m.plug.rt != nil && m.plug.rt.Wants(name)
 }
 
-// plugWanted returns which snapshot events a plugin listens to.
+// plugWanted returns which snapshot events a plugin listens to, plus wantBuffers while
+// the root keeps plugin state per buffer.
 func (m *Model) plugWanted() evWant {
 	if m.plug.pe == nil {
 		return 0
@@ -111,12 +115,23 @@ func (m *Model) plugWanted() evWant {
 			w |= e.bit
 		}
 	}
+	if m.plugHasBufferState() {
+		w |= wantBuffers
+	}
 	return w
+}
+
+// plugHasBufferState reports whether some plugin state is kept per buffer, so a buffer that
+// closes has state to drop (plugBufferClosed).
+func (m *Model) plugHasBufferState() bool {
+	p := &m.plug
+	return len(p.groups.order) > 0 || len(p.panels.order) > 0 || len(p.viewState) > 0 ||
+		len(p.lineTargets) > 0 || len(p.folds.byBuffer) > 0
 }
 
 // pluginSnapshot runs at the top of Update. It reads only what Runtime.Wants says a
 // plugin listens to, so with no runtime it is a nil check and with no subscriber it
-// records the window size.
+// records the window size (and the tab list while plugin state is kept per buffer).
 func (m *Model) pluginSnapshot() pluginSnap {
 	if m.plug.rt == nil {
 		return pluginSnap{}
@@ -144,7 +159,7 @@ func (m *Model) plugFill(want evWant) pluginSnap {
 	if want == 0 || pe == nil {
 		return s
 	}
-	if want&wantList != 0 {
+	if want&(wantList|wantBuffers) != 0 {
 		s.bufs = pe.ListBuffers()
 	}
 	s.active = pe.ActiveBuffer()
@@ -266,8 +281,23 @@ func (m *Model) plugDiff(before, cur *pluginSnap) {
 	if before.want&wantList != 0 {
 		m.plugDiffTabs(before, cur)
 		m.plugDiffText(before, cur)
+	} else if before.want&wantBuffers != 0 {
+		for _, b := range before.bufs {
+			if _, ok := infoOf(cur.bufs, b.ID); !ok {
+				m.plugBufferClosed(b.ID)
+			}
+		}
 	}
 	m.plugDiffCaret(before, cur)
+}
+
+// plugBufferClosed drops the plugin state kept for a buffer that closed.
+func (m *Model) plugBufferClosed(id pluginapi.BufferID) {
+	m.plugGroupsBufferClosed(id)
+	m.plugPanelsBufferClosed(id)
+	m.plugViewStateDrop(id)
+	m.plugLineTargetsDrop(id)
+	m.plug.folds.dropBuffer(id)
 }
 
 // plugDiffTabs raises the events of tabs that came, went or changed their language, and
@@ -279,11 +309,7 @@ func (m *Model) plugDiffTabs(before, cur *pluginSnap) {
 	for _, b := range before.bufs {
 		if !has(cur.bufs, b.ID) {
 			m.plugEmit("buffer_closed", map[string]any{"id": m.gb(b.ID), "path": b.Path})
-			m.plugGroupsBufferClosed(b.ID)
-			m.plugPanelsBufferClosed(b.ID)
-			m.plugViewStateDrop(b.ID)
-			m.plugLineTargetsDrop(b.ID)
-			m.plug.folds.dropBuffer(b.ID)
+			m.plugBufferClosed(b.ID)
 		}
 	}
 	for _, b := range cur.bufs {

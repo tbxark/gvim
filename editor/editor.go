@@ -376,6 +376,17 @@ func (e *Editor) DocAt(i int) *document.Document {
 	return e.docs[i]
 }
 
+// ActiveIndex returns the index of the active tab, or -1 when no tab is open.
+func (e *Editor) ActiveIndex() int {
+	if len(e.docs) == 0 {
+		return -1
+	}
+	return e.active
+}
+
+// TabCount returns the number of open tabs, without building the list Tabs returns.
+func (e *Editor) TabCount() int { return len(e.docs) }
+
 // Tabs returns the open documents in tab order.
 func (e *Editor) Tabs() []Tab {
 	tabs := make([]Tab, len(e.docs))

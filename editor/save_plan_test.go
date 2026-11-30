@@ -250,3 +250,37 @@ func TestPlanSaveAllWritesOnlyWhenRun(t *testing.T) {
 		t.Fatalf("status = %q, want %q", e.Status(), "Saved 2 files")
 	}
 }
+
+// A Save As whose tab was closed while the file was written records the write, but
+// does not rename the closed document nor share its new path.
+func TestApplySaveAsAfterTheTabClosed(t *testing.T) {
+	t.Parallel()
+	shared := NewSharedBuffers()
+	e := New(Options{Shared: shared})
+	run(t, e, "new")
+	typeText(t, e, "x")
+	d := e.Active()
+	path := filepath.Join(t.TempDir(), "saved.txt")
+	plan, err := e.PlanSaveAs(path, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.CloseTab(e.indexOfDoc(d), true); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.ApplySavePlan(plan, plan.Run()); err != nil {
+		t.Fatal(err)
+	}
+	if got := fileOrEmpty(path); got != "x" {
+		t.Fatalf("file = %q, want the text written", got)
+	}
+	if d.Path != "" {
+		t.Fatalf("closed document renamed to %q", d.Path)
+	}
+	shared.mu.Lock()
+	entry := shared.entries[SharedCanonical(path)]
+	shared.mu.Unlock()
+	if entry != nil {
+		t.Fatal("the closed document was registered as the owner of the new path")
+	}
+}

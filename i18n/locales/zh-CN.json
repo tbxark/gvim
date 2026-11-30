@@ -454,6 +454,7 @@
   "gvim.notice.explorer.left": "已将文件资源管理器移到左侧",
   "gvim.notice.explorer.right": "已将文件资源管理器移到右侧",
   "gvim.notice.lsp.no_hover": "无悬停信息",
+  "gvim.notice.lsp.edit_outdated": "语言服务器处理期间文档已更改，因此未应用其编辑",
   "gvim.notice.restricted": "工作区受限 — 仓库控制的执行已被阻止",
   "gvim.notice.trusted": "工作区已信任 — 项目工具可以运行进程",
   "gvim.prompt.title.choose": "选择",

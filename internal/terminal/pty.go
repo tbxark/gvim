@@ -22,7 +22,7 @@ type ptyProc interface {
 	// ConPTY or a remote backend cannot.
 	supportsForegroundProcess() bool
 	// foregroundProcessName reads the foreground process group's program name. It
-	// performs bounded OS introspection (tcgetpgrp + /proc or a bounded ps), never
+	// performs bounded OS introspection (tcgetpgrp + /proc, sysctl or a bounded ps), never
 	// touches the dock's Update loop and returns false when unavailable.
 	foregroundProcessName() (string, bool)
 }

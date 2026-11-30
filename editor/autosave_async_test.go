@@ -165,3 +165,41 @@ func TestApplySavesRecordsAFailureAndKeepsTheEdits(t *testing.T) {
 		t.Fatalf("status = %q, want the changed-on-disk error", doc.Status)
 	}
 }
+
+// TestPlanAutoSaveLeavesTheBufferAsTyped checks that an auto-save does not apply the
+// save-time options: a blank just typed at the caret survives, the caret stays after
+// it, and the file gets the buffer's text unchanged.
+func TestPlanAutoSaveLeavesTheBufferAsTyped(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "a.txt")
+	if err := os.WriteFile(path, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ed := New(Options{AutoSaveInterval: time.Second, TrimTrailingWhitespace: true, EnsureFinalNewline: true})
+	if err := ed.OpenFile(path); err != nil {
+		t.Fatal(err)
+	}
+	if res := ed.Do("move_line_end", nil); res.Err != nil {
+		t.Fatal(res.Err)
+	}
+	typeIntoDoc(t, ed, " ")
+	d := ed.Active()
+	caret := d.Cursor
+	jobs := ed.PlanAutoSave(time.Now())
+	if len(jobs) != 1 {
+		t.Fatalf("PlanAutoSave returned %d jobs, want 1", len(jobs))
+	}
+	if got := d.Buffer.Text(); got != "x " {
+		t.Fatalf("buffer after the plan = %q, want %q", got, "x ")
+	}
+	if got := d.Cursor; got != caret {
+		t.Fatalf("caret after the plan = %+v, want %+v", got, caret)
+	}
+	results := []document.SaveResult{jobs[0].Run()}
+	if err := ed.ApplySaves(results); err != nil {
+		t.Fatal(err)
+	}
+	if got := readText(t, path); got != "x " {
+		t.Fatalf("file = %q, want %q", got, "x ")
+	}
+}

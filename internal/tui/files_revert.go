@@ -262,11 +262,14 @@ func (m *Model) openTabFiles() []tabFile {
 			out = append(out, tabFile{path: p, modified: doc.Modified(), active: true, image: isImageDoc(doc)})
 		}
 	}
+	docs, _ := m.ed.(tabDocs)
 	for i, t := range m.ed.Tabs() {
 		if !t.Active && t.Path != "" {
 			image := false
-			if doc := m.docAt(i); doc != nil {
-				image = isImageDoc(doc)
+			if docs != nil {
+				if doc := docs.DocAt(i); doc != nil {
+					image = isImageDoc(doc)
+				}
 			}
 			out = append(out, tabFile{path: t.Path, modified: t.Modified, image: image})
 		}

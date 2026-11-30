@@ -5,6 +5,7 @@ import (
 	"errors"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -379,4 +380,88 @@ func runMsg(cmd tea.Cmd) tea.Msg {
 		return nil
 	}
 	return cmd()
+}
+
+// pathTabsFake is a multiFake whose tabs have files, and whose CloseByPath closes the tabs
+// of a path, or of anything under it, the way the editor does.
+type pathTabsFake struct {
+	*multiFake
+	paths []string
+}
+
+func (f *pathTabsFake) Tabs() []TabInfo {
+	tabs := f.multiFake.Tabs()
+	for i := range tabs {
+		tabs[i].Path = f.paths[i]
+	}
+	return tabs
+}
+
+func (f *pathTabsFake) CloseTab(i int, force bool) error {
+	if err := f.multiFake.CloseTab(i, force); err != nil {
+		return err
+	}
+	f.paths = slices.Delete(f.paths, i, i+1)
+	return nil
+}
+
+func (f *pathTabsFake) closeByPath(path string) {
+	for i := len(f.paths) - 1; i >= 0; i-- {
+		if p := f.paths[i]; p == path || strings.HasPrefix(p, path+"/") {
+			_ = f.CloseTab(i, false)
+		}
+	}
+}
+
+// closingOps is fakeOps whose CloseDeleted closes the tabs in the editor.
+type closingOps struct {
+	*fakeOps
+	ed *pathTabsFake
+}
+
+func (o closingOps) CloseDeleted(path string) error {
+	o.ed.closeByPath(path)
+	return nil
+}
+
+// TestTrashKeepsTheSplits is the regression test for a trash in the explorer collapsing
+// every split: the port closed the trashed file's tabs behind the root's back. The other
+// pane keeps its document, at its new index.
+func TestTrashKeepsTheSplits(t *testing.T) {
+	cases := []struct {
+		name      string
+		trash     string
+		wantTab   int    // the tab the unfocused pane shows after the trash
+		wantFirst string // the first line of its document
+	}{
+		{"a file before the shown tab", "/ws/a.txt", 1, "t2 0"},
+		{"a folder with two tabs", "/ws/d", 0, "t2 0"},
+		{"the shown file", "/ws/c.txt", 2, "t3 0"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f := &pathTabsFake{multiFake: newMultiFake(4, 3), paths: []string{"/ws/a.txt", "/ws/d/b.txt", "/ws/c.txt", "/ws/d/e.txt"}}
+			if c.trash == "/ws/d" {
+				f.paths = []string{"/ws/d/a.txt", "/ws/d/b.txt", "/ws/c.txt", "/ws/e.txt"}
+			}
+			ops := closingOps{fakeOps: &fakeOps{}, ed: f}
+			m := New(Deps{Editor: f, Explorer: newFakeTree(3), Ops: ops, Keys: testKeys(), Theme: theme.Theme{}, Clock: testClock})
+			m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+			runAction(t, m, "split_vertical") // the right pane has the focus, the left shows t0
+			runAction(t, m, "next_split")     // the left pane has the focus
+			m.activateTab(2)                  // the left pane shows t2
+			runAction(t, m, "next_split")     // the right pane takes the focus
+			m.activateTab(3)
+
+			m.Update(fileResultMsg{job: fileJob{kind: jobTrash, path: c.trash}})
+			panes := m.layout().Panes
+			if len(panes) != 2 {
+				t.Fatalf("%d panes after the trash, want the split kept", len(panes))
+			}
+			left := panes[0]
+			if left.Tab != c.wantTab || docLineZero(m.docAt(left.Tab)) != c.wantFirst {
+				t.Fatalf("left pane shows tab %d starting %q, want %d starting %q", left.Tab, docLineZero(m.docAt(left.Tab)), c.wantTab, c.wantFirst)
+			}
+		})
+	}
 }

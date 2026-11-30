@@ -37,6 +37,7 @@ type extractTerminalTab struct {
 	sourceID string
 	destID   string
 	tab      terminal.SavedTab
+	tabID    uint64 // the source dock tab's stable id, closed after the transfer
 }
 
 // ExtractTargets implements the TUI's extract-into-existing picker: the other
@@ -352,11 +353,11 @@ func (m *workspaceManager) ExtractTerminalTabTo(id string) (tui.WorkspaceCmd, er
 	if sess.ws.File.AuthoritySpec != "" {
 		return nil, errors.New("cannot extract: extracting terminal tabs from a remote workspace is not supported")
 	}
-	tab, ok := sess.rt.model.ActiveTerminalTab()
+	tab, tabID, ok := sess.rt.model.ActiveTerminalTab()
 	if !ok {
 		return nil, errors.New("cannot extract: there is no terminal tab")
 	}
-	ext := &extractTerminalTab{sourceID: sess.ws.File.StableID, destID: id, tab: tab}
+	ext := &extractTerminalTab{sourceID: sess.ws.File.StableID, destID: id, tab: tab, tabID: tabID}
 	return tui.WorkspaceCmdOf(func() { m.runExtractTerminalTab(ext) }), nil
 }
 
@@ -403,7 +404,8 @@ func (m *workspaceManager) runExtractTerminalTab(ext *extractTerminalTab) {
 	var wait func() error
 	var serr error
 	var closed bool
-	if !m.runOnUI(func() {
+	var release func()
+	ran := m.runOnUI(func() {
 		m.mu.Lock()
 		cur := m.sessions[ext.sourceID]
 		activeNow := m.active
@@ -416,12 +418,19 @@ func (m *workspaceManager) runExtractTerminalTab(ext *extractTerminalTab) {
 		if serr != nil {
 			return
 		}
-		if !cur.rt.model.CloseActiveTerminalTabForExtract(ext.tab.Name) {
+		var ok bool
+		if release, ok = cur.rt.model.CloseTerminalTabForExtract(ext.tabID); !ok {
 			return
 		}
 		closed = true
 		m.enqueueCapture(cur)
-	}) {
+	})
+	// The shell stops here, off the UI goroutine: a close waits for the child to
+	// be reaped.
+	if release != nil {
+		release()
+	}
+	if !ran {
 		m.notify(errors.New("cannot extract: the daemon is not ready; the terminal tab stays open"))
 		return
 	}

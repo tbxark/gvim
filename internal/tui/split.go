@@ -282,10 +282,10 @@ func (m *Model) closeTab(t tabEditor, i int, force bool) error {
 // editorDo runs an editor action. An action that closes the active tab, such as
 // close_tab, updates the leaves as closeTab does.
 func (m *Model) editorDo(a document.Action, args map[string]any) editor.Result {
-	before, active := len(m.ed.Tabs()), m.activeTab()
+	before, active := m.tabCount(), m.activeTab()
 	path := m.tabPath(active)
 	res := m.ed.Do(a, args)
-	if len(m.ed.Tabs()) == before-1 {
+	if m.tabCount() == before-1 {
 		m.cancelSavesOf(path)
 		m.tabRemoved(active)
 	}
@@ -301,7 +301,7 @@ func (m *Model) editorDo(a document.Action, args map[string]any) editor.Result {
 // moves down one index. A leaf that showed tab i shows the tab now at its index, or
 // the last tab. With no tab left the splits collapse.
 func (m *Model) tabRemoved(i int) {
-	n := len(m.ed.Tabs())
+	n := m.tabCount()
 	// A compare view is its two tabs together: with one of them gone it ends, as Fresh's
 	// closes the whole group, instead of leaving the other file shown twice, unmarked.
 	endsCompare := m.splits.comparing && !m.splits.Root.Leaf() && (m.splits.Root.A.Tab == i || m.splits.Root.B.Tab == i)
@@ -328,7 +328,7 @@ func (m *Model) tabRemoved(i int) {
 // their indices. A tab that went away without tabRemoved cannot be placed, so the
 // splits collapse to the focused pane rather than show the wrong tab.
 func (m *Model) reconcileTabs() {
-	n := len(m.ed.Tabs())
+	n := m.tabCount()
 	if n < m.splits.tabs {
 		m.collapseSplits()
 		// The indices moved with no record, so the tab history cannot be placed.
@@ -735,17 +735,10 @@ func (m *Model) stickyLineFor(p split.Pane, doc Document, paneTabSize int) (int,
 	return stickyLine, true
 }
 
-// paintStickyScroll displays a sticky header on the top row of the pane showing
-// the enclosing function or scope declaration when scrolled down into a body.
-func (m *Model) paintStickyScroll(g *grid.Grid, p split.Pane, doc Document) {
-	if !m.stickyCandidate(p, doc) {
-		return
-	}
-	m.paintStickyWith(g, p, doc, m.paneGeometry(p, doc))
-}
-
-// paintStickyWith is paintStickyScroll for a pane the caller already built for p and doc, so
-// the geometry (diagnostics, decorations, gutter data) is not rebuilt for the header.
+// paintStickyWith displays a sticky header on the top row of the pane showing the
+// enclosing function or scope declaration when scrolled down into a body. pane is the
+// pane the caller already built for p and doc, so the geometry (diagnostics,
+// decorations, gutter data) is not rebuilt for the header.
 func (m *Model) paintStickyWith(g *grid.Grid, p split.Pane, doc Document, pane editorpane.Pane) {
 	if !m.stickyCandidate(p, doc) {
 		return

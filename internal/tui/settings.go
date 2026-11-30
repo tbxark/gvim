@@ -1052,6 +1052,7 @@ func (m *Model) applySettingsChange(change SettingsChange) tea.Cmd {
 // applyLiveSetting applies one setting whose new value takes effect now.
 func (m *Model) applyLiveSetting(key string, change SettingsChange) tea.Cmd {
 	v := change.View
+	var cmd tea.Cmd
 	switch key {
 	case "theme":
 		if change.Theme != "" {
@@ -1143,6 +1144,7 @@ func (m *Model) applyLiveSetting(key string, change SettingsChange) tea.Cmd {
 		m.view.opts.Explorer.ScanInclusions = slices.Clone(v.Explorer.ScanInclusions)
 		if c, ok := m.tree.(interface{ SetScanFilter([]string, []string) }); ok {
 			c.SetScanFilter(v.Explorer.ScanExclusions, v.Explorer.ScanInclusions)
+			cmd = m.reloadTreeAsync()
 		}
 	case "file_explorer.hide_gitignore":
 		m.view.opts.Explorer.HideGitignore = v.Explorer.HideGitignore
@@ -1154,12 +1156,14 @@ func (m *Model) applyLiveSetting(key string, change SettingsChange) tea.Cmd {
 		m.explorerPanel.SetOptions(m.view.opts.Explorer)
 		if c, ok := m.tree.(interface{ SetRespectGitignore(bool) }); ok {
 			c.SetRespectGitignore(v.Explorer.RespectGitignoreEnabled())
+			cmd = m.reloadTreeAsync()
 		}
 	case "file_explorer.custom_ignore_patterns":
 		m.view.opts.Explorer.CustomIgnorePatterns = slices.Clone(v.Explorer.CustomIgnorePatterns)
 		m.explorerPanel.SetOptions(m.view.opts.Explorer)
 		if c, ok := m.tree.(interface{ SetCustomIgnorePatterns([]string) }); ok {
 			c.SetCustomIgnorePatterns(v.Explorer.CustomIgnorePatterns)
+			cmd = m.reloadTreeAsync()
 		}
 	case "file_explorer.preview_tabs":
 		m.view.opts.Explorer.PreviewTabs = v.Explorer.PreviewTabs
@@ -1169,7 +1173,7 @@ func (m *Model) applyLiveSetting(key string, change SettingsChange) tea.Cmd {
 	// painting, the layout, the mouse and the find bar, so they only need the
 	// option copied: the options a language can override stay in the editor.
 	m.view.opts = copyViewOption(m.view.opts, v, key)
-	return nil
+	return cmd
 }
 
 // copyViewOption returns opts with the one display option named by key taken

@@ -122,3 +122,25 @@ func TestCacheLinesFastPathsPlaintext(t *testing.T) {
 		t.Fatal("plaintext document unexpectedly ran full lex")
 	}
 }
+
+// Save As gives a document a new name, and the name chooses the lexer: a text file
+// saved as a Go file is highlighted as Go.
+func TestCacheLexerFollowsSaveAs(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "notes.txt")
+	apptest.Must(t, os.WriteFile(path, []byte("package main\n\nfunc main() {}\n"), 0o644))
+	ed := editor.New(editor.Options{})
+	apptest.Must(t, ed.OpenFile(path))
+	t.Cleanup(ed.Close)
+	c := New()
+	if spans := c.Lines(ed.Active()); spans != nil {
+		t.Fatalf("notes.txt has spans %v", spans)
+	}
+	if r := ed.Do("save_as", map[string]any{"path": filepath.Join(dir, "main.go")}); r.Err != nil {
+		t.Fatal(r.Err)
+	}
+	if spans := c.Lines(ed.Active()); len(spans) == 0 || len(spans[0]) == 0 {
+		t.Fatalf("main.go spans = %v, want Go spans", spans)
+	}
+}

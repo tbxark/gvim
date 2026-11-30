@@ -270,3 +270,29 @@ func TestExtrasForDoesNotReorderTheHookSlices(t *testing.T) {
 		t.Fatalf("the hook slices were reordered: %+v / %+v", above, below)
 	}
 }
+
+// TestExtraRowGutterGlyphIsOneCleanCell checks that a plugin's gutter glyph on a virtual
+// row paints as one cell with its control characters removed: a raw escape must not
+// reach the grid, and a two-letter glyph must not push the row one cell wider.
+func TestExtraRowGutterGlyphIsOneCleanCell(t *testing.T) {
+	tests := []struct{ name, glyph, want string }{
+		{"escape", "\x1bc", " "},
+		{"two letters", "ab", "a"},
+		{"only a control", "\x07", " "},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := Pane{
+				Doc:       newDoc("abc"),
+				ExtraRows: extraAt(map[int]ExtraRows{0: {Above: []ExtraRow{{Text: "v", GutterText: tt.glyph}}}}),
+			}
+			g := p.Render(20, 2)
+			if got := g.At(textX-1, 0).Text; got != tt.want {
+				t.Fatalf("gutter glyph = %q, want %q", got, tt.want)
+			}
+			if got := rowText(g, 0, textX, 1); got != "v" {
+				t.Fatalf("row text = %q, want the row unshifted", got)
+			}
+		})
+	}
+}

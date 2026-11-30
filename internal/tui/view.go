@@ -23,6 +23,8 @@ import (
 	"github.com/tbxark/gvim/internal/tui/reviewdiff"
 	"github.com/tbxark/gvim/internal/tui/split"
 	"github.com/tbxark/gvim/internal/tui/style"
+	"github.com/tbxark/gvim/internal/tui/textsafe"
+	"github.com/tbxark/gvim/outline"
 	"github.com/tbxark/gvim/syntax"
 	"github.com/tbxark/gvim/theme"
 )
@@ -828,21 +830,20 @@ func (m *Model) markdownDoc(doc Document) bool {
 // marks, kept until the document's text changes.
 type headingMarksKey struct{}
 
-// markdownHeadingMarks returns the scrollbar track marks of the document's ATX
-// heading lines, colored like a heading. The page view shows them on the
-// scrollbar so the headings' places in the file stay visible.
+// markdownHeadingMarks returns the scrollbar track marks of the document's
+// headings, as the outline scan finds them (fenced code is not scanned), colored
+// like a heading. The page view shows them on the scrollbar so the headings'
+// places in the file stay visible. A document too large for the scan has none.
 func (m *Model) markdownHeadingMarks(doc Document, p editorpane.Pane) []editorpane.TrackMark {
 	if doc == nil {
 		return nil
 	}
 	compute := func() any {
 		style := p.Styles.Syntax[syntax.KindHeading]
+		heads, _ := outline.ScanDoc(doc, outline.MaxScanBytes)
 		var marks []editorpane.TrackMark
-		for i := range doc.LineCount() {
-			if !headingLine(doc.Line(i)) {
-				continue
-			}
-			marks = append(marks, editorpane.TrackMark{From: i, To: i, Style: style})
+		for _, h := range heads {
+			marks = append(marks, editorpane.TrackMark{From: h.Line, To: h.Line, Style: style})
 		}
 		return marks
 	}
@@ -850,23 +851,6 @@ func (m *Model) markdownHeadingMarks(doc Document, p editorpane.Pane) []editorpa
 		return lm.MemoValue(headingMarksKey{}, compute).([]editorpane.TrackMark)
 	}
 	return compute().([]editorpane.TrackMark)
-}
-
-// headingLine reports whether s is an ATX heading line ("#" to "######" after at
-// most three blanks, then a blank or the end).
-func headingLine(s string) bool {
-	trimmed := strings.TrimLeft(s, " ")
-	if len(s)-len(trimmed) > 3 {
-		return false
-	}
-	n := 0
-	for n < len(trimmed) && trimmed[n] == '#' {
-		n++
-	}
-	if n == 0 || n > 6 {
-		return false
-	}
-	return n == len(trimmed) || trimmed[n] == ' ' || trimmed[n] == '\t'
 }
 
 // caretShape is the caret shape of the pane for the cursor style.
@@ -902,7 +886,7 @@ func (m *Model) viewTerminal(v *tea.View) {
 	}
 	if m.view.opts.SetWindowTitle {
 		if doc := m.ed.Active(); doc != nil {
-			title := doc.Name()
+			title := windowTitleText(doc.Name())
 			if title == "" {
 				title = frame.NoNameLabel
 			}
@@ -914,6 +898,20 @@ func (m *Model) viewTerminal(v *tea.View) {
 			v.WindowTitle = "gvim"
 		}
 	}
+}
+
+// windowTitleText makes a document name safe for the terminal's title escape: the
+// terminal ends that escape at a BEL or ESC, so a control, format or invalid byte in a
+// file name could end the title early and run the rest of the name as escapes (clear
+// the screen, write the clipboard). Those characters are removed, and a tab or a
+// newline becomes a blank.
+func windowTitleText(name string) string {
+	return strings.Map(func(r rune) rune {
+		if r == '\t' || r == '\n' {
+			return ' '
+		}
+		return r
+	}, textsafe.Clean(name))
 }
 
 // viewStatus replaces the status message with the highlight ranges of the caret line

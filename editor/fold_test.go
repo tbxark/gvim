@@ -231,7 +231,7 @@ func TestFoldRevealRunsOnTheTabThatBecomesActive(t *testing.T) {
 	folded := e.Active()
 	folded.SetFoldedLines(map[int]bool{0: true})
 	folded.Cursor = caretPos(1, 0)
-	e.docs = append(e.docs, document.NewDocument("", "x\n"))
+	e.addDoc(document.NewDocument("", "x\n"))
 	e.switchTo(1)
 	run(t, e, "prev_buffer")
 	if e.Active() != folded {

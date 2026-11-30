@@ -21,7 +21,8 @@ func (e *asyncOpenEditor) OpenFile(path string) error {
 	e.opened++
 	return e.largeEditor.OpenFile(path)
 }
-func (e *asyncOpenEditor) IsLargePath(path string) bool { return e.ed.IsLargePath(path) }
+func (e *asyncOpenEditor) IsLargePath(path string) bool    { return e.ed.IsLargePath(path) }
+func (e *asyncOpenEditor) NeedsAsyncLoad(path string) bool { return e.ed.NeedsAsyncLoad(path) }
 func (e *asyncOpenEditor) LoadFunc(path string) func() (*document.Document, error) {
 	e.loads++
 	return e.ed.LoadFunc(path)
@@ -72,5 +73,40 @@ func TestAFailedAsyncOpenOfALargeFileShowsTheNotice(t *testing.T) {
 	drain(t, m, cmd)
 	if !strings.Contains(m.notice, "requires full load") || len(ae.Tabs()) != 0 {
 		t.Errorf("notice %q, %d tabs: want the full-load question", m.notice, len(ae.Tabs()))
+	}
+}
+
+// TestBackgroundOpensActivateOnlyTheNewest is the regression test for reads that end out of
+// order: the last file asked for stays the active tab when an older read ends after it, and
+// a read that ends after the focus moved does not take the focus back.
+func TestBackgroundOpensActivateOnlyTheNewest(t *testing.T) {
+	dir := t.TempDir()
+	first, second := filepath.Join(dir, "first.txt"), filepath.Join(dir, "second.txt")
+	for _, p := range []string{first, second} {
+		if err := os.WriteFile(p, []byte(strings.Repeat("some line\n", 400)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ae := &asyncOpenEditor{largeEditor: newLargeEditor(t)}
+	m := New(Deps{Editor: ae, Keys: testKeys(), Clock: testClock})
+	start(m)
+
+	cmdFirst := m.openFileCmd(first, false, 0, 0)
+	cmdSecond := m.openFileCmd(second, false, 0, 0)
+	if cmdFirst == nil || cmdSecond == nil {
+		t.Fatal("the large files were not read in commands")
+	}
+	m.explorerFocus = true // the focus moves while the files are read
+	m.Update(cmdSecond())
+	m.Update(cmdFirst())
+	tabs := ae.Tabs()
+	if len(tabs) != 2 {
+		t.Fatalf("tabs = %+v, want both files open", tabs)
+	}
+	if i := m.activeTab(); i < 0 || tabs[i].Path != second {
+		t.Fatalf("active tab = %d (%+v), want %s, the newest request", i, tabs, second)
+	}
+	if !m.explorerFocus {
+		t.Fatal("a background open took the focus from the explorer")
 	}
 }

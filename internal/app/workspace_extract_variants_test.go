@@ -236,7 +236,7 @@ func TestExtractTerminalTabToDormantWorkspace(t *testing.T) {
 	targetID := coTenantOverRoot(t, m, root)
 	m.mu.Lock()
 	source := m.sessions[sourceID]
-	tab, ok := source.rt.model.ActiveTerminalTab()
+	tab, _, ok := source.rt.model.ActiveTerminalTab()
 	m.mu.Unlock()
 	if !ok {
 		t.Fatal("the seeded workspace has no terminal tab")
@@ -248,7 +248,7 @@ func TestExtractTerminalTabToDormantWorkspace(t *testing.T) {
 	cmd()
 	// The source dock tab is gone.
 	m.mu.Lock()
-	_, stillThere := m.sessions[sourceID].rt.model.ActiveTerminalTab()
+	_, _, stillThere := m.sessions[sourceID].rt.model.ActiveTerminalTab()
 	m.mu.Unlock()
 	if stillThere {
 		t.Fatal("the source terminal tab is still open")

@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"errors"
 	"time"
 	"unicode/utf8"
 
@@ -19,6 +20,20 @@ var (
 	lspHintDebounce  = 150 * time.Millisecond
 	lspTokenDebounce = 100 * time.Millisecond
 )
+
+// ErrLSPUnsupported is wrapped by the error of a data request (InlayHints,
+// SemanticTokens, FoldingRanges) when no server of the document serves the
+// feature. The root then stops asking for it in that language until the servers
+// restart; any other error (a timeout, a cancelled request) is asked again at the
+// next refresh.
+var ErrLSPUnsupported = errors.New("lsp: unsupported")
+
+// forgetDataErrors forgets which languages' servers do not serve inlay hints,
+// semantic tokens or folding ranges, so the next refresh asks again: a restarted or
+// changed server may serve them.
+func (s *lspState) forgetDataErrors() {
+	s.hintErr, s.tokenErr, s.foldErr = nil, nil, nil
+}
 
 // lspDataMsg arms one LSP data refresh of the active document. seq orders the
 // timers of a kind: an older timer that fires late does nothing.
@@ -105,6 +120,9 @@ func (m *Model) lspDataRequest(kind lspDataKind) tea.Cmd {
 		return nil
 	}
 	path := docPath(doc)
+	if !m.lspIsOpen(path) {
+		return nil
+	}
 	port := m.lsp.port
 	switch kind {
 	case lspDataHints:
@@ -137,10 +155,14 @@ const lspTokenPadding = 20
 
 // lspHints stores the hints of the document they were asked for. A server that does
 // not serve inlay hints stops the refreshes for its language, and the toggle says
-// why once.
+// why once; any other error is asked again at the next refresh. The reply of a
+// document that is no longer open on its server is dropped.
 func (m *Model) lspHints(msg lspHintsDoneMsg) {
 	s := &m.lsp
 	if msg.err != nil {
+		if !errors.Is(msg.err, ErrLSPUnsupported) {
+			return
+		}
 		doc, ok := m.lspDocFor(msg.path)
 		if !ok {
 			return
@@ -155,7 +177,7 @@ func (m *Model) lspHints(msg lspHintsDoneMsg) {
 		}
 		return
 	}
-	if !s.inlay {
+	if !s.inlay || !m.lspIsOpen(msg.path) {
 		return
 	}
 	if s.hints == nil {
@@ -170,11 +192,16 @@ func (m *Model) lspHints(msg lspHintsDoneMsg) {
 	delete(s.renderCache, msg.path)
 }
 
-// lspTokens stores the tokens of the document they were asked for. The reply of a
-// document that is no longer open is dropped.
+// lspTokens stores the tokens of the document they were asked for. A server that
+// does not serve them stops the refreshes for its language; any other error is asked
+// again at the next refresh. The reply of a document that is no longer open on its
+// server is dropped.
 func (m *Model) lspTokens(msg lspTokensDoneMsg) {
 	s := &m.lsp
 	if msg.err != nil {
+		if !errors.Is(msg.err, ErrLSPUnsupported) {
+			return
+		}
 		doc, ok := m.lspDocFor(msg.path)
 		if !ok {
 			return
@@ -186,7 +213,7 @@ func (m *Model) lspTokens(msg lspTokensDoneMsg) {
 		s.tokenErr[lang] = msg.err.Error()
 		return
 	}
-	if _, ok := m.lspDocFor(msg.path); !ok {
+	if !m.lspIsOpen(msg.path) {
 		return
 	}
 	if s.tokens == nil {
@@ -199,6 +226,12 @@ func (m *Model) lspTokens(msg lspTokensDoneMsg) {
 	}
 	s.tokens[msg.path] = msg.tokens
 	delete(s.renderCache, msg.path)
+}
+
+// lspIsOpen reports whether the document at path is open on its server.
+func (m *Model) lspIsOpen(path string) bool {
+	tr := m.lsp.tracks[path]
+	return tr != nil && tr.state == lspOpen
 }
 
 // lspDocFor returns the document of the open tab of the editor at path.
@@ -422,10 +455,15 @@ func (m *Model) semanticTokenStyle(tok SemanticToken) grid.Style {
 
 // lspFolds stores the server's folding ranges and pushes them into the editor,
 // which merges them with its indentation folds. A language whose server does not
-// serve folding ranges stops the refreshes for that language.
+// serve folding ranges stops the refreshes for that language; any other error is
+// asked again at the next refresh. The reply of a document that is no longer open on
+// its server is dropped.
 func (m *Model) lspFolds(msg lspFoldsDoneMsg) {
 	s := &m.lsp
 	if msg.err != nil {
+		if !errors.Is(msg.err, ErrLSPUnsupported) {
+			return
+		}
 		doc, ok := m.lspDocFor(msg.path)
 		if !ok {
 			return
@@ -440,7 +478,7 @@ func (m *Model) lspFolds(msg lspFoldsDoneMsg) {
 		return
 	}
 	setter, ok := m.ed.(externalFoldSetter)
-	if !ok {
+	if !ok || !m.lspIsOpen(msg.path) {
 		return
 	}
 	ranges := make([]fold.Range, 0, len(msg.ranges))
@@ -463,6 +501,7 @@ type externalFoldSetter interface {
 func (m *Model) lspDropData(path string) {
 	delete(m.lsp.hints, path)
 	delete(m.lsp.tokens, path)
+	delete(m.lsp.tokenTop, path)
 	delete(m.lsp.renderCache, path)
 	if setter, ok := m.ed.(externalFoldSetter); ok {
 		setter.SetExternalFolds(path, nil)

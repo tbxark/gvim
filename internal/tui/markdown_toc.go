@@ -22,9 +22,9 @@ import (
 //
 // Fresh ships the same section as the bundled plugin markdown_toc.ts. gvim has
 // it in the TUI because a terminal outline is part of the sidebar's presentation,
-// and the plugin would need a widget runtime gvim does not have; the config
-// keys are the plugin's (plugins.markdown_toc), so the documented knobs are the
-// same. See docs/sidebar.md.
+// and the plugin would need a widget runtime gvim does not have. Its knobs are
+// the plugin's settings, read from the config's contents section
+// (config/contents.go). See docs/sidebar.md.
 
 // tocDebounce is how long the section waits after an edit before it scans
 // again: edits arrive per keystroke, and the scan waits for a pause. It is
@@ -49,7 +49,7 @@ type tocState struct {
 	// auto_open is on, as Fresh remounts its plugin section there.
 	closed bool
 	// ident names the active buffer the state belongs to.
-	ident tocIdent
+	ident docKey
 	// version and versionOK are the text version the rows were scanned from.
 	version   uint64
 	versionOK bool
@@ -73,12 +73,6 @@ type tocState struct {
 	restore *contentsRestore
 	// pending is the restore's scroll/selected part, applied once after a scan.
 	pending *contentsRestore
-}
-
-// tocIdent names a buffer by its tab and name; the zero value is no buffer.
-type tocIdent struct {
-	tab  int
-	name string
 }
 
 // contentsRestore is the saved Contents section state of a restored session: the
@@ -385,10 +379,10 @@ func (m *Model) contentsSync() tea.Cmd {
 			m.clearOutlineFolds("")
 			m.contents.SetOpen(false)
 		}
-		m.toc.ident = tocIdent{}
+		m.toc.ident = docKey{}
 		return nil
 	}
-	ident := tocIdent{tab: m.activeTab(), name: doc.Name()}
+	ident := m.activeDocKey(doc)
 	if ident != m.toc.ident {
 		// The published ranges of the document left behind are cleared; the new
 		// document publishes its own from its scan.

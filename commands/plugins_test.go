@@ -57,11 +57,11 @@ func TestPluginEntrySearch(t *testing.T) {
 		PluginEntry("greet.hello", "Say Hello", "", "greet", nil),
 		PluginEntry("greet.panel", "Panel Only", "", "greet", []string{"has_buffer", "!read_only"}),
 	}
-	got := Search(entries, ">hello")
+	got := Search(entries, ">hello", DefaultState(), nil)
 	if len(got) != 1 || got[0].Action != "greet.hello" || got[0].Disabled {
 		t.Fatalf("Search(>hello) = %+v, want the enabled greet.hello row", got)
 	}
-	got = Search(entries, ">panel")
+	got = Search(entries, ">panel", DefaultState(), nil)
 	if len(got) != 1 || got[0].Action != "greet.panel" || got[0].Disabled {
 		t.Fatalf("Search(>panel) = %+v, want greet.panel enabled", got)
 	}
@@ -70,13 +70,13 @@ func TestPluginEntrySearch(t *testing.T) {
 	}
 }
 
-// A when predicate is not a key context: with a buffer open, SearchIn must list the
+// A when predicate is not a key context: with a buffer open, Search must list the
 // row enabled whatever the predicates are.
 func TestPluginEntryWhenDoesNotDisable(t *testing.T) {
 	t.Parallel()
 	e := PluginEntry("a.b", "B", "", "a", []string{"has_buffer"})
-	got := SearchIn([]Entry{e}, ">b", DefaultState())
+	got := Search([]Entry{e}, ">b", DefaultState(), nil)
 	if len(got) != 1 || got[0].Disabled {
-		t.Fatalf("SearchIn = %+v, want one enabled row", got)
+		t.Fatalf("Search = %+v, want one enabled row", got)
 	}
 }

@@ -566,25 +566,27 @@ func (t *Tabs) dropTab(from, insert int) {
 	t.moveTab(from, to)
 }
 
-// CloseTab closes the active tab's shell and removes the tab. The last tab
-// closing leaves the dock closed. Closing a running shell is immediate: gvim has
-// no process-confirmation prompt today (docs/terminal.md).
-func (t *Tabs) CloseTab() {
+// CloseTab removes the active tab and returns the command that closes its shell.
+// The last tab closing leaves the dock closed. Closing a running shell is
+// immediate: gvim has no process-confirmation prompt today (docs/terminal.md).
+func (t *Tabs) CloseTab() tea.Cmd {
 	if len(t.tabs) == 0 {
-		return
+		return nil
 	}
-	t.removeAt(t.active)
+	return t.removeAt(t.active)
 }
 
-// CloseAt closes tab i and shuts down its shell. Out-of-range indices are ignored.
-func (t *Tabs) CloseAt(i int) {
-	t.removeAt(i)
+// CloseAt removes tab i and returns the command that shuts down its shell.
+// Out-of-range indices are ignored.
+func (t *Tabs) CloseAt(i int) tea.Cmd {
+	return t.removeAt(i)
 }
 
-// removeAt closes and removes tab i.
-func (t *Tabs) removeAt(i int) {
+// removeAt removes tab i and returns the command that closes its shell (nil when
+// it has none). The close waits for the child to be reaped, so it runs off Update.
+func (t *Tabs) removeAt(i int) tea.Cmd {
 	if i < 0 || i >= len(t.tabs) {
-		return
+		return nil
 	}
 	t.drag = tabDrag{}
 	t.resize = dockResize{}
@@ -592,19 +594,20 @@ func (t *Tabs) removeAt(i int) {
 	if t.dive == tab {
 		t.dive = nil
 	}
-	tab.Close()
+	release := tab.release()
 	t.tabs = append(t.tabs[:i:i], t.tabs[i+1:]...)
 	t.names = append(t.names[:i:i], t.names[i+1:]...)
 	t.ids = append(t.ids[:i:i], t.ids[i+1:]...)
 	if len(t.tabs) == 0 {
 		t.active = 0
-		return
+		return release
 	}
 	if t.active > i {
 		t.active--
 	} else if t.active >= len(t.tabs) {
 		t.active = len(t.tabs) - 1
 	}
+	return release
 }
 
 // Show shows the dock: the first tab is created (starting a shell) when the dock
@@ -961,24 +964,28 @@ func (t *Tabs) Update(msg tea.Msg) (tea.Cmd, bool) {
 		}
 	}
 	if t.effects.CloseOnExit {
-		t.closeExited()
+		cmds = append(cmds, t.closeExited()...)
 	}
 	return tea.Batch(cmds...), handled
 }
 
-// closeExited removes tabs whose shell exited under close_on_exit. A restored
-// transcript is not a live shell and stays.
-func (t *Tabs) closeExited() {
+// closeExited removes tabs whose shell exited under close_on_exit and returns the
+// commands that release them. A restored transcript is not a live shell and stays.
+func (t *Tabs) closeExited() []tea.Cmd {
+	var cmds []tea.Cmd
 	for i, v := range slices.Backward(t.tabs) {
 		if v.Exited() && !v.Restored() {
-			t.removeAt(i)
+			if cmd := t.removeAt(i); cmd != nil {
+				cmds = append(cmds, cmd)
+			}
 		}
 	}
+	return cmds
 }
 
 // Sync starts the commands every tab needs now: output/exit waits, resizes and
 // queued input. Background tabs need this too, so their exited markers and
-// scrollback stay current.
+// scrollback stay current; only the active tab waits for output (see Panel.Sync).
 func (t *Tabs) Sync() tea.Cmd {
 	var cmds []tea.Cmd
 	if p := t.dive; p != nil {
@@ -988,7 +995,8 @@ func (t *Tabs) Sync() tea.Cmd {
 			cmds = append(cmds, func() tea.Msg { return tabStartedMsg{tab: tab, inner: cmd()} })
 		}
 	}
-	for _, p := range t.tabs {
+	for i, p := range t.tabs {
+		p.background = i != t.active
 		if cmd := p.Sync(); cmd != nil {
 			cmds = append(cmds, cmd)
 		}
@@ -1035,8 +1043,7 @@ func (t *Tabs) Mouse(msg tea.Msg, l frame.Layout, count int) (tea.Cmd, bool) {
 			x := m.X - l.DockX
 			if m.Button == tea.MouseMiddle {
 				if i, ok := t.tabAtX(l.EditorW, x); ok {
-					t.CloseAt(i)
-					return nil, true
+					return t.CloseAt(i), true
 				}
 				return nil, true
 			}
@@ -1359,12 +1366,11 @@ func (t *Tabs) savedTabOf(i int, p *Panel) terminal.SavedTab {
 	return rec
 }
 
-// TabRef names one dock tab for the extract picker: Index is the tab's slot
-// (stable until the selection is executed), Name is its saved name ("" for a
-// default-named tab, used to verify identity before closing) and Label is the
-// display label.
+// TabRef names one dock tab for the extract picker: ID is the tab's stable id
+// (never reused, so a reference to a tab that closed resolves to nothing), Name is
+// its saved name ("" for a default-named tab) and Label is the display label.
 type TabRef struct {
-	Index int
+	ID    uint64
 	Name  string
 	Label string
 }
@@ -1374,37 +1380,43 @@ func (t *Tabs) TabRefs() []TabRef {
 	labels := t.tabLabels()
 	out := make([]TabRef, len(t.tabs))
 	for i := range t.tabs {
-		out[i] = TabRef{Index: i, Name: t.names[i], Label: labels[i]}
+		out[i] = TabRef{ID: t.ids[i], Name: t.names[i], Label: labels[i]}
 	}
 	return out
 }
 
-// SavedTabAt returns tab i's saved record, for the mixed extract action that
-// moves a file+terminal selection into another workspace.
-func (t *Tabs) SavedTabAt(i int) (terminal.SavedTab, bool) {
-	if i < 0 || i >= len(t.tabs) {
+// SavedTabByID returns the saved record of the tab with the stable id, for the
+// mixed extract action that moves a file+terminal selection into another
+// workspace. A tab that closed reports false.
+func (t *Tabs) SavedTabByID(id uint64) (terminal.SavedTab, bool) {
+	i, ok := t.IndexForID(id)
+	if !ok {
 		return terminal.SavedTab{}, false
 	}
 	return t.savedTabOf(i, t.tabs[i]), true
 }
 
-// CloseTabAtForExtract force-closes tab i when its saved name is name, without
-// asking: the extract action already wrote the tab's record into the target, so
-// closing stops this shell and drops nothing. It reports false when the tab
-// changed (another tab closed/moved), leaving everything untouched.
-func (t *Tabs) CloseTabAtForExtract(i int, name string) bool {
-	if i < 0 || i >= len(t.tabs) || t.names[i] != name {
-		return false
+// CloseTabForExtract force-closes the tab with the stable id, without asking: the
+// extract action already wrote the tab's record into the target, so closing stops
+// this shell and drops nothing. It returns the command that closes the shell, and
+// reports false when the tab is gone, leaving everything untouched; tabs that moved
+// or closed meanwhile never shift another tab into its place.
+func (t *Tabs) CloseTabForExtract(id uint64) (tea.Cmd, bool) {
+	i, ok := t.IndexForID(id)
+	if !ok {
+		return nil, false
 	}
-	t.removeAt(i)
-	return true
+	return t.removeAt(i), true
 }
 
 // ActiveSavedTab returns the active tab's saved record (the same per-tab record
-// SavedState writes), for the extract-terminal-tab action that moves a tab to
-// another workspace. A dock with no tabs reports false.
-func (t *Tabs) ActiveSavedTab() (terminal.SavedTab, bool) {
-	return t.SavedTabAt(t.active)
+// SavedState writes) and its stable id, for the extract-terminal-tab action that
+// moves a tab to another workspace. A dock with no tabs reports false.
+func (t *Tabs) ActiveSavedTab() (terminal.SavedTab, uint64, bool) {
+	if t.active < 0 || t.active >= len(t.tabs) {
+		return terminal.SavedTab{}, 0, false
+	}
+	return t.savedTabOf(t.active, t.tabs[t.active]), t.ids[t.active], true
 }
 
 // restoredPanel returns a new tab panel holding the saved tab as a read-only

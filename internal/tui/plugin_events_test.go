@@ -251,6 +251,29 @@ func TestPluginTabEventsAreGatedByWants(t *testing.T) {
 	wantRows(t, got, []string{"buffer_closed id=1 path=/w/a.txt"})
 }
 
+// TestPluginBufferStateIsDroppedWithoutSubscribers checks the per-buffer plugin state of a
+// closed buffer is forgotten when no plugin listens to the tab events: the cleanup must not
+// depend on a buffer_closed subscriber. Nothing is emitted.
+func TestPluginBufferStateIsDroppedWithoutSubscribers(t *testing.T) {
+	t.Parallel()
+	h := newEvHarness(t)
+	h.m.plug.viewState = map[pluginapi.BufferID]map[string]map[string]any{
+		2: {"p": {"k": 1}}, 3: {"p": {"k": 2}},
+	}
+	h.m.plug.lineTargets = map[pluginapi.BufferID]*lineTargetSet{3: {owner: "p"}}
+	got := h.act(func() { h.pe.bufs = h.pe.bufs[:2] }) // c.txt (3) closes
+	wantRows(t, got, nil)
+	if _, ok := h.m.plug.viewState[3]; ok {
+		t.Error("the view state of the closed buffer is kept")
+	}
+	if _, ok := h.m.plug.viewState[2]; !ok {
+		t.Error("the view state of an open buffer was dropped")
+	}
+	if _, ok := h.m.plug.lineTargets[3]; ok {
+		t.Error("the line targets of the closed buffer are kept")
+	}
+}
+
 // TestPluginCaretEvents checks cursor_moved and selection_changed: byte columns of a line
 // with multi-byte text, the earliest previous, a sorted range, no event for a tab switch.
 func TestPluginCaretEvents(t *testing.T) {

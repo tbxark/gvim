@@ -155,7 +155,7 @@ bash tools/import_rules_check.sh  # IMPORT_RULES_OK
 | `search` | Find, scan, replace and range search over `buffer` lines. | `visible.go` is the visible-window search (renamed from a misleading name). |
 | `syntax` | Chroma lexer resolution, token spans for a visible window, markdown inline styling, and the mapping of token kinds to the theme's syntax keys (`kind.go`). | |
 | `fold` | Indentation fold ranges. | Small leaf used by `editor`. |
-| `diff` | Line diff (go-diff) into hunks; used by the compare view and plugin services. | |
+| `diff` | Line diff (Myers) into hunks; used by the compare view and plugin services. | |
 | `encoding` | Decoding/encoding detection and conversion (UTF-8/16, charsets via `x/text`). | |
 | `session` | Session file format and stash files (open tabs, cursors, unsaved overlays). | The restore *policy* lives in `internal/restore`. Session and search JSON go through `atomicfile`; the overlay-stash payload is `document.StashOverlay`. |
 | `decorations` | Plugin decoration store: namespaced items per buffer, anchors that follow edits, per-line query. | Pure data, stdlib only. |

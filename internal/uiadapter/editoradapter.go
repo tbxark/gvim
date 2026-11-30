@@ -191,7 +191,7 @@ func (a *Editor) otherSpans(doc *document.Document) *highlight.Cache {
 		c = a.spans.Fresh()
 		a.others[doc] = c
 	}
-	if n := len(a.ed.Tabs()); len(a.others) > n {
+	if n := a.ed.TabCount(); len(a.others) > n {
 		open := make(map[*document.Document]bool, n)
 		for j := range n {
 			open[a.ed.DocAt(j)] = true
@@ -266,16 +266,28 @@ func (a *Editor) RecentTabIndices() []int {
 // QuitNeedsConfirm reports whether a clean quit still asks (editor.confirm_quit).
 func (a *Editor) QuitNeedsConfirm() bool { return a.ed.QuitNeedsConfirm() }
 
-// Tabs maps the editor's tabs to the tab strip entries. The path is carried too, so the
-// root can watch the folders of the open tabs and reload the tabs whose files change.
+// Tabs maps the editor's tabs to the tab strip entries, with the read-only mark the strip
+// draws. The path is carried too, so the root can watch the folders of the open tabs and
+// reload the tabs whose files change.
 func (a *Editor) Tabs() []tui.TabInfo {
 	tabs := a.ed.Tabs()
 	out := make([]tui.TabInfo, len(tabs))
 	for i, t := range tabs {
 		out[i] = tui.TabInfo{Name: t.Name, Path: t.Path, Modified: t.Modified, Preview: t.Preview, Active: t.Active}
+		if d := a.ed.DocAt(i); d != nil {
+			out[i].ReadOnly = d.ReadOnly()
+		}
 	}
 	return out
 }
+
+// ActiveIndex returns the index of the active tab, or -1 when no tab is open. With
+// TabCount it implements the root's tabIndexer port, so the root need not build the
+// tab list for either.
+func (a *Editor) ActiveIndex() int { return a.ed.ActiveIndex() }
+
+// TabCount returns the number of open tabs.
+func (a *Editor) TabCount() int { return a.ed.TabCount() }
 
 // BufferTexts snapshots the open buffers for Live Grep's Buffers scope: each tab's
 // text, in tab order, at most tui.BufferTextBytes of it. The sheet that searches them
@@ -407,6 +419,17 @@ func (a *Editor) LoadFunc(path string) func() (*document.Document, error) {
 // editor.Editor.IsLargePath.
 func (a *Editor) IsLargePath(path string) bool {
 	return a.ed.IsLargePath(path)
+}
+
+// NeedsAsyncLoad reports whether the open of path must read the file in a command: a
+// large file, or a file of a remote workspace. See editor.Editor.NeedsAsyncLoad.
+func (a *Editor) NeedsAsyncLoad(path string) bool {
+	return a.ed.NeedsAsyncLoad(path)
+}
+
+// OpenLoadedPreview opens a document read by LoadFunc in the preview tab.
+func (a *Editor) OpenLoadedPreview(d *document.Document) {
+	a.ed.OpenLoadedPreview(d)
 }
 
 // OpenLoaded opens a document read by LoadFunc in a permanent tab.

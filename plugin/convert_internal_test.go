@@ -31,7 +31,11 @@ func reflectToLua(p *plugin, v any) lua.LValue {
 	case reflect.Slice, reflect.Array:
 		t := p.L.CreateTable(rv.Len(), 0)
 		for i := range rv.Len() {
-			t.Append(reflectToLua(p, rv.Index(i).Interface()))
+			e := reflectToLua(p, rv.Index(i).Interface())
+			if e == lua.LNil {
+				e = p.data.null
+			}
+			t.RawSetInt(i+1, e)
 		}
 		return t
 	case reflect.Map:
@@ -260,5 +264,36 @@ func BenchmarkToLuaGrepHits(b *testing.B) {
 	b.ResetTimer()
 	for b.Loop() {
 		_ = p.toLua(hits)
+	}
+}
+
+// A nil element of an array becomes json.null, so it keeps its place: {1, nil, 3} must not
+// arrive as {1, 3}.
+func TestToLuaNilArrayElementKeepsItsPlace(t *testing.T) {
+	p := newConvertTestPlugin(t)
+	p.data.null = p.L.NewUserData()
+	one := &pluginapi.Pos{Line: 1}
+	for _, c := range []struct {
+		name string
+		val  any
+	}{
+		{"[]any", []any{int64(1), nil, int64(3)}},
+		{"reflect slice", []*pluginapi.Pos{one, nil, one}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			tb, ok := p.toLua(c.val).(*lua.LTable)
+			if !ok {
+				t.Fatalf("toLua = %T, want a table", p.toLua(c.val))
+			}
+			if n := tb.Len(); n != 3 {
+				t.Fatalf("len = %d, want 3", n)
+			}
+			if got := tb.RawGetInt(2); got != p.data.null {
+				t.Fatalf("[2] = %v, want json.null", got)
+			}
+			if got := tb.RawGetInt(3); got == lua.LNil {
+				t.Fatal("[3] = nil")
+			}
+		})
 	}
 }

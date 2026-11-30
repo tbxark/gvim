@@ -63,7 +63,6 @@ func (e *Editor) AddChangeListener(key string, fn ChangeListener) (remove func()
 // is also the name of a consumer of TakeChanges: switching it on starts that
 // consumer at the present, switching it off forgets its position.
 func (e *Editor) TrackChanges(key string, on bool) {
-	e.adoptAll()
 	s := &e.seam
 	if on {
 		if s.track == nil {

@@ -130,16 +130,16 @@ func TestLinesChangedSinceSave(t *testing.T) {
 		t.Fatal(err)
 	}
 	d := e.Active()
-	if got := d.LinesChangedSinceSave(); got != nil {
+	if got := changedLines(d); got != nil {
 		t.Fatalf("freshly opened = %v, want nil", got)
 	}
 	run(t, e, "move_document_end")
 	typeText(t, e, "x")
-	if got := d.LinesChangedSinceSave(); len(got) != 1 || got[0] != 2 {
+	if got := changedLines(d); len(got) != 1 || got[0] != 2 {
 		t.Fatalf("after editing line 2 = %v, want [2]", got)
 	}
 	run(t, e, "save")
-	if got := d.LinesChangedSinceSave(); got != nil {
+	if got := changedLines(d); got != nil {
 		t.Fatalf("after save = %v, want nil", got)
 	}
 }

@@ -17,10 +17,19 @@ import (
 
 // ---------- Go -> Lua ----------
 
+// arrayElem converts an element of a slice: nil becomes json.null, so it keeps its place
+// in the array the way fromLua reads json.null back as nil.
+func (p *plugin) arrayElem(v any) lua.LValue {
+	if lv := p.toLua(v); lv != lua.LNil {
+		return lv
+	}
+	return p.data.null
+}
+
 // toLua converts a host value to a Lua value of this plugin's state. Plain values map to
-// their Lua counterparts, slices to 1-based arrays, maps to tables; BufferID and WinID
-// become handles, Pos/Range/Key/Hunk tables, Version its string token. A lua.LValue
-// passes through (runtime-owned opaque values).
+// their Lua counterparts, slices to 1-based arrays (a nil element is json.null), maps to
+// tables; BufferID and WinID become handles, Pos/Range/Key/Hunk tables, Version its string
+// token. A lua.LValue passes through (runtime-owned opaque values).
 func (p *plugin) toLua(v any) lua.LValue {
 	switch x := v.(type) {
 	case nil:
@@ -230,8 +239,8 @@ func (p *plugin) toLua(v any) lua.LValue {
 		return t
 	case []any:
 		t := p.L.CreateTable(len(x), 0)
-		for _, e := range x {
-			t.Append(p.toLua(e))
+		for i, e := range x {
+			t.RawSetInt(i+1, p.arrayElem(e))
 		}
 		return t
 	case []string:
@@ -254,7 +263,7 @@ func (p *plugin) toLua(v any) lua.LValue {
 	case reflect.Slice, reflect.Array:
 		t := p.L.CreateTable(rv.Len(), 0)
 		for i := range rv.Len() {
-			t.Append(p.toLua(rv.Index(i).Interface()))
+			t.RawSetInt(i+1, p.arrayElem(rv.Index(i).Interface()))
 		}
 		return t
 	case reflect.Map:

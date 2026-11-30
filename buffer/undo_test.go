@@ -290,3 +290,53 @@ func TestGroupIgnoresClockAndStaysOneStep(t *testing.T) {
 		t.Fatal("group must form exactly one undo step")
 	}
 }
+
+func TestMemoryHistoryIsCapped(t *testing.T) {
+	t.Parallel()
+	b := New("")
+	for i := range MaxHistoryGroups + 5 {
+		b.Group(func() { b.Insert(Pos{Line: 0, Col: i}, "x") })
+	}
+	if got := len(b.undo); got != MaxHistoryGroups {
+		t.Fatalf("undo groups = %d, want %d", got, MaxHistoryGroups)
+	}
+	undone := 0
+	for {
+		if _, ok := b.Undo(); !ok {
+			break
+		}
+		undone++
+	}
+	if undone != MaxHistoryGroups || b.Text() != "xxxxx" {
+		t.Fatalf("undone = %d, text = %q; the oldest 5 groups stay applied", undone, b.Text())
+	}
+	// Redo still reapplies every group that was undone.
+	for range undone {
+		if _, ok := b.Redo(); !ok {
+			t.Fatal("Redo failed")
+		}
+	}
+	if got := len(b.Text()); got != MaxHistoryGroups+5 {
+		t.Fatalf("len(text) after redo = %d", got)
+	}
+}
+
+func TestMemoryHistoryCostIsItsText(t *testing.T) {
+	t.Parallel()
+	clock := newStepClock()
+	b := New("")
+	b.SetClock(clock.now)
+	at := b.Insert(Pos{}, "hello") // a new group
+	at = b.Insert(at, " world")    // merged into the open op
+	b.Break()
+	b.Group(func() { b.Insert(at, "\nabc") })
+	b.Delete(Pos{}, Pos{Col: 5})
+	if got, want := b.historyBytes(), int64(len("hello world")+len("\nabc")+len("hello")); got != want {
+		t.Fatalf("historyBytes = %d, want %d", got, want)
+	}
+	// Undo moves a group to the redo stack: it is still kept.
+	b.Undo()
+	if got, want := b.historyBytes(), int64(len("hello world")+len("\nabc")+len("hello")); got != want {
+		t.Fatalf("historyBytes after undo = %d, want %d", got, want)
+	}
+}

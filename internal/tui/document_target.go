@@ -42,3 +42,23 @@ func (m *Model) targetIndex(t documentTarget) int {
 	}
 	return -1
 }
+
+// docKey names the active document for the state that follows it: the occurrence
+// highlight's pause, the find highlights' match cache and the Contents section. It is the
+// document's buffer id, which the editor never gives to another document, so a preview
+// tab that now shows another file of the same name, at the same text version, is another
+// key. A document without an id is named by its tab and its name. The zero value names no
+// document.
+type docKey struct {
+	id   pluginapi.BufferID
+	tab  int
+	name string
+}
+
+// activeDocKey returns the key of doc, the active document.
+func (m *Model) activeDocKey(doc Document) docKey {
+	if d, ok := doc.(bufferIdentified); ok && d.BufferID() != 0 {
+		return docKey{id: d.BufferID()}
+	}
+	return docKey{tab: m.activeTab(), name: doc.Name()}
+}

@@ -76,7 +76,7 @@ type Document struct {
 	longMemo longMemo
 
 	// saved is the text as it was at open or the last save. It is the only
-	// saved-state record: SavedLines and LinesChangedSinceSave read it.
+	// saved-state record: SavedLines reads it.
 	Saved string
 	// savedGen changes whenever saved is set. See setSaved.
 	SavedGen uint64
@@ -163,8 +163,11 @@ type Document struct {
 	// findRange limits the find actions to this range when it is set. See
 	// doc_search.go.
 	FindRange *buffer.Selection
-	// folded holds the start lines of the folds that are collapsed. See fold.go.
-	folded map[int]bool
+	// folded holds the start lines of the folds that are collapsed, as of edit
+	// foldedSerial of buffer foldedBuf. See fold.go.
+	folded       map[int]bool
+	foldedBuf    *buffer.Buffer
+	foldedSerial uint64
 	// lastMulti is the last multi-caret edit, for undo and redo. See multiEditRecord.
 	lastMulti *multiEditRecord
 	// view holds the display settings of the document. See viewsettings.go.
@@ -351,25 +354,6 @@ func (d *Document) EditedLines() (lo, hi int, ok bool) {
 		return 0, 0, false
 	}
 	return d.Buffer.EditedLines()
-}
-
-// LinesChangedSinceSave returns the 0-based indexes of lines whose content
-// differs from SavedLines: the text at open or at the last save. The
-// comparison is line by line, so inserting or deleting a line marks every
-// line below it as changed. It returns nil when nothing differs, and for a large
-// document, which has no saved text to compare with.
-func (d *Document) LinesChangedSinceSave() []int {
-	if d.large != nil {
-		return nil
-	}
-	saved := d.SavedLinesShared()
-	var changed []int
-	for i := range d.Buffer.Lines() {
-		if i >= len(saved) || d.Buffer.Line(i) != saved[i] {
-			changed = append(changed, i)
-		}
-	}
-	return changed
 }
 
 // Name returns the file's base name. A buffer with no path is named Untitled-N

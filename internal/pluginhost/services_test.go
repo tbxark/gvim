@@ -392,27 +392,27 @@ func TestPluginServicesRemoteUnsupportedAndReadSearchableBounds(t *testing.T) {
 	// silently truncated at 1 MiB.
 	over := filepath.Join(root, "over.txt")
 	apptest.Must(t, os.WriteFile(over, []byte("needle\n"+strings.Repeat("a", GrepMaxFileBytes)), 0o644))
-	if _, ok := ReadSearchable(over, 0); ok {
+	if _, skip := ReadSearchable(over, 0); skip != "large file" {
 		t.Fatal("ReadSearchable accepted file > GrepMaxFileBytes with skipFrom=0")
 	}
 
 	// Non-UTF-8 files without NUL bytes must be skipped.
 	badUTF8 := filepath.Join(root, "bad.txt")
 	apptest.Must(t, os.WriteFile(badUTF8, []byte{'a', 'b', 0xff, 0xfe, '\n'}, 0o644))
-	if _, ok := ReadSearchable(badUTF8, 0); ok {
+	if _, skip := ReadSearchable(badUTF8, 0); skip != "non-UTF-8 file" {
 		t.Fatal("ReadSearchable accepted invalid UTF-8 bytes")
 	}
 
 	// Empty and exact-size files are accepted.
 	empty := filepath.Join(root, "empty.txt")
 	apptest.Must(t, os.WriteFile(empty, nil, 0o644))
-	if txt, ok := ReadSearchable(empty, 0); !ok || txt != "" {
-		t.Fatalf("ReadSearchable(empty) = %q, %v; want empty, true", txt, ok)
+	if txt, skip := ReadSearchable(empty, 0); skip != "" || txt != "" {
+		t.Fatalf("ReadSearchable(empty) = %q, %q; want empty, no skip", txt, skip)
 	}
 	exact := filepath.Join(root, "exact.txt")
 	apptest.Must(t, os.WriteFile(exact, []byte(strings.Repeat("x", GrepMaxFileBytes)), 0o644))
-	if txt, ok := ReadSearchable(exact, 0); !ok || len(txt) != GrepMaxFileBytes {
-		t.Fatalf("ReadSearchable(exact) = len %d, %v", len(txt), ok)
+	if txt, skip := ReadSearchable(exact, 0); skip != "" || len(txt) != GrepMaxFileBytes {
+		t.Fatalf("ReadSearchable(exact) = len %d, %q", len(txt), skip)
 	}
 }
 
@@ -542,7 +542,7 @@ func BenchmarkReadSearchable(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for b.Loop() {
-		if _, ok := ReadSearchable(path, GrepMaxFileBytes+1); !ok {
+		if _, skip := ReadSearchable(path, GrepMaxFileBytes+1); skip != "" {
 			b.Fatal("ReadSearchable failed")
 		}
 	}

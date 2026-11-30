@@ -19,27 +19,13 @@ func (m *Model) stripTabs() []TabInfo {
 	tabs := m.ed.Tabs()
 	plain := m.view.icons.FileIcon("", false, false) == ""
 	pair := m.splits.comparing && !m.splits.Root.Leaf()
-	anyRO := false
-	for i := range tabs {
-		if !tabs[i].ReadOnly {
-			if doc := m.docAt(i); doc != nil && isDocReadOnly(doc) {
-				anyRO = true
-				break
-			}
-		}
-	}
-	if plain && !pair && !anyRO {
+	if plain && !pair {
 		return tabs
 	}
 	out := slices.Clone(tabs)
-	for i := range out {
-		if !plain {
+	if !plain {
+		for i := range out {
 			out[i].Icon = m.view.icons.FileIcon(strings.TrimSuffix(out[i].Name, frame.PreviewSuffix), false, false)
-		}
-		if !out[i].ReadOnly {
-			if doc := m.docAt(i); doc != nil && isDocReadOnly(doc) {
-				out[i].ReadOnly = true
-			}
 		}
 	}
 	if pair {
