@@ -22,6 +22,9 @@ safely. It ships as a single static binary with no runtime dependencies.
   Live Grep (`Alt+/`), in-file find and replace, and Flash Jump.
 - **Markdown**: rendered view with local images, source view, or a synchronized dual view,
   plus an outline in the sidebar.
+- **Rex integration**: `gvim rex install` adds open-file, review-diff, and compare-files
+  actions to the Rex terminal's command palette, each opening gvim in a floating window over
+  the session.
 - **Pure Go, cross-platform**: macOS, Linux, and Windows, with `default`, `vscode`, `emacs`,
   `macos`, and `macos-gui` keymaps.
 
@@ -54,9 +57,26 @@ gvim -R main.go:42:10           # Open file at line 42, column 10
 gvim --diff fileA.go fileB.go   # Compare two files side by side
 git show HEAD | gvim -          # View piped stdin in a scratch buffer
 gvim preview --lines 20 main.go  # Print a file preview to stdout
+gvim rex install                # Add gvim's actions to Rex's command palette
 ```
 
 Run `gvim --help` for every flag; the full list is in [`docs/usage.md`](docs/usage.md).
+
+## Rex integration
+
+`gvim rex install` registers three actions in the Rex terminal's command palette. Each opens
+gvim in a floating window over the session, in the working directory of the pane it was called
+from. The command needs the `rex` CLI on `PATH` (or in `REX_BIN_DIR`).
+
+| Action | Key | Opens |
+|---|---|---|
+| `Gvim: Open File…` | `Cmd+Shift+E` | The pane's directory, or a file (`FILE:LINE[:COL]` jumps to a position) |
+| `Gvim: Review Diff` | `Cmd+Shift+R` | Review Diff Mode for the pane's directory |
+| `Gvim: Compare Files…` | | Two files side by side |
+
+The installer writes a plugin under Rex's config directory and a managed block in Rex's
+`init.lua` that loads it, then asks Rex to reload its config. It never replaces or removes a
+file it did not write. `gvim rex uninstall` removes both again.
 
 ## Essential keys
 
