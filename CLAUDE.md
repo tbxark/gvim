@@ -92,8 +92,8 @@ go list -f '{{if not .Doc}}{{.ImportPath}}{{end}}' ./...   # must print nothing:
 go test -short -p 2 ./...                        # -short skips wall-clock budget and peak-memory tests
 ```
 
-`-race` gates PRs only for `internal/{app,daemon,tui,lsphost,filewatch,pluginhost,terminal}`, `lsp` and
-`plugin`; `nightly.yml` runs the full suite under `-race` and the budget tests without `-short`.
+CI runs `-race` on the concurrent packages listed in `ci.yml`. To check all packages locally,
+run `go test -race -short ./...` for data races and `go test ./...` for the full suite including budget tests.
 A budget test failing only under `-race` or on a loaded machine is a timing artefact, not a regression.
 
 ### Architecture

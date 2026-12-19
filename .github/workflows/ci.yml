@@ -43,13 +43,11 @@ jobs:
             exit 1
           fi
 
-      # -short skips the wall-clock budget and memory tests, which are not reliable on a shared
-      # runner; nightly.yml runs them. -p 2 matches the runner's cores.
+      # -short skips timing and memory tests that are unreliable on shared runners.
+      # -p 2 matches the runner's cores.
       - name: Run tests
         run: go test -short -p 2 ./...
 
-      # Packages that run goroutines gate pull requests under the race detector;
-      # nightly.yml runs the full suite under -race.
       - name: Run concurrent packages with race detector
         run: |
           go test -race -short -p 2 \
