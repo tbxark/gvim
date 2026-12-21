@@ -65,10 +65,14 @@ func (f frame) bracketsOf(i int, raw []rune, kinds []syntax.Kind, ln *line) {
 		// line of 200 KB.
 		var table []int
 		f.walkBrackets(raw, kinds, func(col int, r rune, depth int) {
-			if table == nil {
-				table = expandedTable(raw, f.tab)
+			x := col
+			if len(ln.geom) != len(raw) {
+				if table == nil {
+					table = expandedTable(raw, f.tab)
+				}
+				x = table[col]
 			}
-			if x := table[col]; x < len(cells) {
+			if x < len(cells) {
 				cells[x].mark, cells[x].lvl = markBracket, uint8(depth%style.RainbowLevels)
 			}
 		})

@@ -136,8 +136,10 @@ func TestStringContextLocalLargeLongLineBoundary(t *testing.T) {
 		t.Fatal("the test file is not large")
 	}
 
+	paint := New()
+	paint.LineSpans(doc, 49)
 	before := doc.Buffer.Stats()
-	c := &stringCache{}
+	c := &stringCache{paint: paint}
 	if c.inString(doc, buffer.Pos{Line: 50, Col: 12}) {
 		t.Fatal("a line over the lexer limit got string context")
 	}

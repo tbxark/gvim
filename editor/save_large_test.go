@@ -969,3 +969,44 @@ func TestLargeSaveOfAVirtualSourceWaitsForTheIndex(t *testing.T) {
 		t.Fatalf("read %d bytes", got)
 	}
 }
+
+func TestDroppedSavePlanReleasesLargeSnapshot(t *testing.T) {
+	e, d, src := openMem(t, largeOptions(), lineText(150))
+	indexAll(t, e)
+	d.Buffer.Insert(buffer.Pos{}, "x")
+	plan, err := e.PlanSave()
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.Close()
+	if src.Closed() {
+		t.Fatal("snapshot did not retain the source")
+	}
+	plan.Release()
+	if !src.Closed() {
+		t.Fatal("dropped plan kept the source open")
+	}
+}
+
+func TestCancelledSaveAllSkipsRemainingFiles(t *testing.T) {
+	e, d := openIndexed(t, largeOptions(), lineText(150))
+	d.Buffer.Insert(buffer.Pos{}, "x")
+	path := writeLargeFile(t, "small.txt", "original")
+	if err := e.OpenFile(path); err != nil {
+		t.Fatal(err)
+	}
+	e.Active().Buffer.Insert(buffer.Pos{}, "y")
+	plan, err := e.PlanSaveAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	results := plan.RunContext(ctx)
+	if err := e.ApplySavePlan(plan, results); !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v", err)
+	}
+	if len(results) != 2 || !errors.Is(results[1].Err(), context.Canceled) || readFile(t, path) != "original" || !e.Active().Modified() {
+		t.Fatalf("cancelled save wrote %q, modified %v, results %d", readFile(t, path), e.Active().Modified(), len(results))
+	}
+}

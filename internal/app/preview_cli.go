@@ -84,7 +84,7 @@ func PrintPreview(ctx context.Context, out io.Writer, path string, opts PreviewO
 			return err
 		}
 		lexer := syntax.Detect(path, bytes.TrimPrefix(head, []byte("\ufeff")))
-		if !syntax.IsPlain(lexer.Config().Name) {
+		if !syntax.IsPlain(lexer.Name()) {
 			highlighter = syntax.NewHighlighter(lexer)
 		}
 	}

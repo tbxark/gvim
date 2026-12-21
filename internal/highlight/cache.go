@@ -1,32 +1,29 @@
 package highlight
 
 import (
-	"github.com/alecthomas/chroma/v2"
-	"github.com/alecthomas/chroma/v2/lexers"
 	"github.com/tbxark/gvim/document"
-
 	"github.com/tbxark/gvim/syntax"
 )
 
-// Cache holds the syntax spans of the active document. The lexer runs over
-// the whole text, because chroma is a stream lexer, and the result is kept until
-// the next change of the text, which its version tells: an action that only moves
-// the caret or the viewport lexes nothing. A document
+// Cache holds the syntax spans of the active document. The highlighter reuses
+// unchanged lines across edits and does no work on cursor moves. A document
 // that is too big to lex per keystroke, and a large document, is lexed in windows
 // of lines instead, kept by the version of its text (spans_large.go). A document
 // switch, or a change of its language or path, starts a new lexer. The cache is used on the
 // UI goroutine only.
 type Cache struct {
-	doc   *document.Document // the document the lexer belongs to
-	lang  string             // the language the lexer was chosen for, as set with Set Language
-	path  string             // the path of the document the lexer was chosen for
-	plain bool               // no lexer matched the document: no spans
+	docGen uint64             // a reload replaces the buffer without changing the document pointer
+	doc    *document.Document // the document the lexer belongs to
+	lang   string             // the language the lexer was chosen for, as set with Set Language
+	path   string             // the path of the document the lexer was chosen for
+	plain  bool               // unknown or explicitly plain text
 	// headDetected says the lexer was chosen with the head of the document. A
 	// windowed remote large document whose first window has not arrived is detected
 	// from its path alone, and detected again after the paint loads the head, so the
 	// detection never turns a context read into an extra remote window load.
 	headDetected bool
 	hl           *syntax.Highlighter
+	input        scanInput
 	spans        [][]syntax.Span
 	valid        bool             // spans were lexed
 	lexedV       document.Version // the text version the spans were lexed at
@@ -59,18 +56,13 @@ func (c *Cache) Lines(doc *document.Document) [][]syntax.Span {
 		return nil
 	}
 	c.useLexer(doc)
-	if c.plain || c.Windowed(doc) || c.hl.Language() == "" || syntax.IsPlain(c.hl.Language()) {
+	if c.plain || c.Windowed(doc) {
 		// Plain/fallback or windowed documents are never lexed whole: see window.
 		return nil
 	}
 	// Only a change of the text lexes again.
 	if ver := doc.Version(); !c.valid || c.lexedV != ver {
-		text := make([]string, doc.Buffer.Lines())
-		for i := range text {
-			if lineSize(doc.Buffer, i) <= maxLexedLineBytes {
-				text[i] = doc.Buffer.Line(i)
-			}
-		}
+		text := c.scanText(doc, 0, doc.Buffer.Lines())
 		c.lexes++
 		c.spans = c.hl.Lines(c.lexes, text)
 		c.lexedV = ver
@@ -98,10 +90,13 @@ func (c *Cache) LineSpans(doc *document.Document, i int) []syntax.Span {
 // the language or the path (Save As, a rename) of the document changed.
 func (c *Cache) useLexer(doc *document.Document) {
 	headLoaded := doc.LineLoaded(0)
-	if c.doc == doc && c.lang == doc.Language() && c.path == doc.Path && (c.headDetected || !headLoaded) {
+	if c.doc == doc && c.docGen == doc.Gen() && c.lang == doc.Language() && c.path == doc.Path && (c.headDetected || !headLoaded) {
 		return
 	}
 	c.doc = doc
+	c.docGen = doc.Gen()
+	c.input = scanInput{}
+	c.spans = nil
 	c.lang = doc.Language()
 	c.path = doc.Path
 	c.valid = false
@@ -109,7 +104,7 @@ func (c *Cache) useLexer(doc *document.Document) {
 	c.segs = nil
 	lexer, headDetected := documentLexer(doc)
 	c.headDetected = headDetected
-	c.plain = lexer == lexers.Fallback
+	c.plain = syntax.IsPlain(lexer.Name())
 	c.hl = syntax.NewHighlighter(lexer)
 }
 
@@ -119,9 +114,9 @@ func (c *Cache) useLexer(doc *document.Document) {
 // remote large document whose first window has not arrived is detected from its path
 // alone: reading the head would turn filling a syntax cache into an extra remote
 // window load. Once the paint has loaded the head, useLexer detects again.
-func documentLexer(doc *document.Document) (chroma.Lexer, bool) {
+func documentLexer(doc *document.Document) (*syntax.Lexer, bool) {
 	if name := doc.Language(); name != "" {
-		if lexer := lexers.Get(name); lexer != nil {
+		if lexer := syntax.LexerByName(name); lexer != nil {
 			return lexer, true
 		}
 	}

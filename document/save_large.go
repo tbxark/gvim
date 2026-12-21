@@ -111,6 +111,7 @@ func (d *Document) planSaveLarge(path string, o SaveOptions, job SaveJob) SaveJo
 		d.TidyForSave(o)
 		lg.Note = d.large.TidyNote
 	}
+	d.Buffer.Break()
 	lg.Ver = d.Buffer.Version()
 	lg.Snap = d.Buffer.Snapshot()
 	lg.State, _ = d.Buffer.TextState()

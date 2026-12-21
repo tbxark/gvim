@@ -2532,10 +2532,8 @@ func (m *Model) languageFor(name string) string {
 		return lang
 	}
 	lang := "Text"
-	if lx := syntax.Detect(name, nil); lx != nil {
-		if n := lx.Config().Name; n != "" && !strings.EqualFold(n, "plaintext") && !strings.EqualFold(n, "text only") && n != "fallback" {
-			lang = n
-		}
+	if n := syntax.Detect(name, nil).Name(); !syntax.IsPlain(n) {
+		lang = n
 	}
 	if m.langs == nil {
 		m.langs = make(map[string]string)

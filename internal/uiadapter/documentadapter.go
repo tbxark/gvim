@@ -7,14 +7,16 @@ import (
 	"github.com/tbxark/gvim/document"
 	"github.com/tbxark/gvim/fold"
 	"github.com/tbxark/gvim/internal/highlight"
+	"github.com/tbxark/gvim/internal/tui/editorpane"
 	"github.com/tbxark/gvim/pluginapi"
 	"github.com/tbxark/gvim/syntax"
 )
 
 // documentAdapter is the read-only tui.Document view of one *editor.Document.
 type documentAdapter struct {
-	doc   *document.Document
-	spans *highlight.Cache
+	doc     *document.Document
+	spans   *highlight.Cache
+	layouts *editorpane.LineLayouts
 }
 
 // Encoding reports the saved text's encoding label, computed by the editor when
@@ -72,6 +74,9 @@ func (d documentAdapter) EditedLines() (lo, hi int, ok bool) { return d.doc.Edit
 func (d documentAdapter) LineIs(i int, text string) bool {
 	return d.doc.Buffer.LineEquals(i, text)
 }
+
+// LineLayouts shares unstyled line geometry across edits and panes.
+func (d documentAdapter) LineLayouts() *editorpane.LineLayouts { return d.layouts }
 
 // MemoValue keeps a value the pane worked out from the text until the text changes.
 func (d documentAdapter) MemoValue(key any, compute func() any) any {

@@ -287,12 +287,13 @@ func (m *Model) compareDecor(p split.Pane, pane editorpane.Pane) editorpane.Pane
 	hunkLooks := st.side[side].looks
 	// A line that no hunk covers and that the two sides end differently is modified, as
 	// Fresh marks it, with a note at its end that says how this side ends it.
+	doc := pane.Doc
 	endOnly := func(line int) bool {
-		if _, in := hunkLooks[line]; in || !ends.differ || pane.Doc == nil {
+		if _, in := hunkLooks[line]; in || !ends.differ || doc == nil {
 			return false
 		}
-		n := pane.Doc.LineCount()
-		pseudo := line == n-1 && n > 1 && pane.Doc.Line(line) == "" // the empty text after a final newline
+		n := doc.LineCount()
+		pseudo := line == n-1 && n > 1 && doc.Line(line) == "" // the empty text after a final newline
 		return line >= 0 && line < n && !pseudo
 	}
 	looks := func(line int) compareLook {

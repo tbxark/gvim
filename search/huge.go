@@ -46,7 +46,8 @@ func hugeMatches(i, first, end, runes int, text string, masks *anchorMasks, q Qu
 		endPos := cur.pos(loc[1])
 		start.Col += first
 		endPos.Col += first
-		if start.Col >= lo && start.Col < hi {
+		// The last window also owns a zero-width match at the real line end.
+		if start.Col >= lo && (start.Col < hi || hi == runes && start.Col == hi) {
 			out = append(out, Match{Start: start, End: endPos})
 		}
 	}
@@ -140,7 +141,8 @@ func (n *nextSearch) forwardHuge(line, runes int, p phase) (Match, bool, bool, e
 		col = p.col
 	}
 	if !p.wrapped && line == n.from.Line {
-		col = max(col, min(n.from.Col, runes))
+		// At EOL still search the final window for an empty match.
+		col = max(col, min(n.from.Col, runes-1))
 	}
 	for col < runes {
 		if p.wrapped && line == n.from.Line && col >= n.from.Col {
@@ -183,7 +185,7 @@ func (n *nextSearch) backwardHuge(line, runes int, p phase, colHi int) (Match, b
 		hi = min(n.from.Col, runes)
 	}
 	if line == n.from.Line && p.wrapped {
-		floor = min(n.from.Col, runes)
+		floor = max(0, min(n.from.Col, runes-1))
 	}
 	for hi > floor {
 		if n.spent >= n.budget {

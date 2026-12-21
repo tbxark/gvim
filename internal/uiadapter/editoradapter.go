@@ -9,13 +9,15 @@ import (
 	"github.com/tbxark/gvim/editor"
 	"github.com/tbxark/gvim/internal/highlight"
 	"github.com/tbxark/gvim/internal/tui"
+	"github.com/tbxark/gvim/internal/tui/editorpane"
 	"github.com/tbxark/gvim/search"
 )
 
 // Editor is the tui.EditorState view of *editor.Editor.
 type Editor struct {
-	ed    *editor.Editor
-	spans *highlight.Cache
+	ed      *editor.Editor
+	spans   *highlight.Cache
+	layouts editorpane.LineLayouts
 	// others holds the span cache of each tab that is not active, so that a split
 	// pane showing such a tab lexes it once per edit. It is nil in a zero adapter,
 	// and the other tabs then have no spans.
@@ -162,7 +164,7 @@ func (a *Editor) Active() tui.Document {
 	if doc == nil {
 		return nil
 	}
-	return documentAdapter{doc: doc, spans: a.spans}
+	return documentAdapter{doc: doc, layouts: &a.layouts, spans: a.spans}
 }
 
 // DocAt returns the document of tab i as a documentAdapter, or an untyped nil when
@@ -174,9 +176,9 @@ func (a *Editor) DocAt(i int) tui.Document {
 		return nil
 	}
 	if doc == a.ed.Active() {
-		return documentAdapter{doc: doc, spans: a.spans}
+		return documentAdapter{doc: doc, layouts: &a.layouts, spans: a.spans}
 	}
-	return documentAdapter{doc: doc, spans: a.otherSpans(doc)}
+	return documentAdapter{doc: doc, layouts: &a.layouts, spans: a.otherSpans(doc)}
 }
 
 // otherSpans returns the span cache of a tab that is not active, and makes it on
@@ -494,6 +496,13 @@ func (a *Editor) SetHotExit(on bool) { a.hotExit = on }
 // is granted (nil) and the modified tabs stay modified.
 func (a *Editor) Quit(force bool) []editor.Dirty {
 	return a.ed.Quit(force || a.hotExit)
+}
+
+// BindSyntaxContext lets the editor reuse painted spans for quote pairing and indentation.
+func (a *Editor) BindSyntaxContext() {
+	stringCtx, nonCodeCtx := a.spans.ContextPair()
+	a.ed.SetStringContext(stringCtx)
+	a.ed.SetNonCodeContext(nonCodeCtx)
 }
 
 // SetContext sets how many bytes of lines above the lines shown the lexer is given

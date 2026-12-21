@@ -33,6 +33,7 @@ func (e *Editor) applyLargeSave(r document.SaveResult) {
 	l.SaveNote = r.Note
 	if d.Buffer.Version() != lg.Ver {
 		// The buffer goes on reading the old file, which is not the file at the path now.
+		d.Buffer.MarkSavedVersion(lg.Ver)
 		l.Written = document.WrittenOf(r)
 		if r.Source != nil {
 			_ = r.Source.Close()

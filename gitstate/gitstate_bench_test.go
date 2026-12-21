@@ -14,6 +14,7 @@ func runGitBench(b *testing.B, dir string, args ...string) {
 	b.Helper()
 	cmd := exec.Command("git", args...)
 	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		b.Fatalf("git %v failed: %v\n%s", args, err, out)
 	}

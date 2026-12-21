@@ -48,7 +48,8 @@ type bigStore struct {
 	baseReader
 	budget *PageBudget
 	dec    *lineCache
-	huge   bool // a line longer than MaxLine has been seen
+	huge   bool  // a line longer than MaxLine has been seen
+	lineLn int64 // bytes since the last newline in the indexed prefix
 	// strideOver and chunkOver replace the stride and the chunk of huge line indexes, in tests.
 	strideOver, chunkOver int
 	err                   error
@@ -362,21 +363,26 @@ func (s *bigStore) lineSlice(i, col, n int) string {
 		}
 		runes = d.runes
 	}
-	col = min(col, len(runes))
-	return string(runes[col:min(col+n, len(runes))])
+	return runesString(runes, col, n)
 }
 
 // baseSlice decodes runes [col, col+n) of base line b without caching it.
 func (s *bigStore) baseSlice(b, col, n int) string {
 	// col+n runes of at most utf8.UTFMax bytes each.
-	data, err := s.linePrefix(b, int64(col+n)*utf8.UTFMax)
+	// Clamp both the sum and the byte estimate before doing arithmetic.
+	if n == 0 || int64(col) >= s.maxLine {
+		return ""
+	}
+	end := col + min(n, int(s.maxLine)-col)
+	limit := min(int64(end), math.MaxInt64/utf8.UTFMax) * utf8.UTFMax
+	data, err := s.linePrefix(b, limit)
 	if err != nil {
 		s.fail(err)
 		return ""
 	}
 	out := make([]rune, 0, min(n, len(data)))
 	decoded := 0
-	for len(data) > 0 && decoded < col+n {
+	for len(data) > 0 && decoded < end {
 		r, size := utf8.DecodeRune(data)
 		if decoded >= col {
 			out = append(out, r)

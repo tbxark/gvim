@@ -51,7 +51,7 @@ func TestGrammarListWithFakeNames(t *testing.T) {
 	}
 }
 
-// TestGrammarListReal runs the real command against the chroma registry. The
+// TestGrammarListReal runs the real command against the limn registry. The
 // output must be sorted, have no repeats, and include the Go lexer.
 func TestGrammarListReal(t *testing.T) {
 	var stdout, stderr bytes.Buffer

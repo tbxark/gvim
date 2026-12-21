@@ -14,6 +14,16 @@ func TestLanguagesListsRealLanguagesSorted(t *testing.T) {
 			t.Errorf("Languages() has no %q", want)
 		}
 	}
+	// Every item in Set Language must resolve again after it is stored
+	// as a document language, including display names that differ from IDs.
+	for i, name := range langs {
+		if got, ok := Lookup(name); !ok || got != name {
+			t.Errorf("set language %q resolves to %q, %v", name, got, ok)
+		}
+		if i > 0 && strings.EqualFold(name, langs[i-1]) {
+			t.Errorf("duplicate language %q", name)
+		}
+	}
 	for _, plain := range []string{"plaintext", "fallback", "Text only"} {
 		if slices.Contains(langs, plain) {
 			t.Errorf("Languages() lists the plain-text name %q", plain)
@@ -31,6 +41,13 @@ func TestLookupResolvesNamesAndAliases(t *testing.T) {
 		ok   bool
 	}{
 		{"go", "Go", true},
+		{"typescript", "TypeScript", true},
+		{"ts", "TypeScript", true},
+		{"c++", "C++", true},
+		{"rs", "Rust", true},
+		{"yml", "YAML", true},
+		{"plain", "", false},
+		{"plaintext", "", false},
 		{"Go", "Go", true},
 		{" python ", "Python", true},
 		{"py", "Python", true},

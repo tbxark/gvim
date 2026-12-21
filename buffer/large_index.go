@@ -39,7 +39,8 @@ type IndexBatch struct {
 	// Done reports that the scan reached the end of the source.
 	Done bool
 
-	owner *bigStore
+	owner  *bigStore
+	lineLn int64 // length of the unfinished line after this batch
 }
 
 // beginScan starts a scan at the first chunk not yet counted. The caller must
@@ -49,7 +50,7 @@ func (s *bigStore) beginScan() *IndexScan {
 	return &IndexScan{
 		owner: s, ref: s.src, stats: s.stats,
 		chunk: s.g.chunk, skip: s.g.skip, size: s.g.size, maxLn: s.maxLine,
-		n: s.g.nChunks(), next: s.g.scanned,
+		n: s.g.nChunks(), next: s.g.scanned, lineLn: s.lineLn,
 	}
 }
 
@@ -95,6 +96,7 @@ func (sc *IndexScan) Next(ctx context.Context, maxBytes int64) (IndexBatch, erro
 		count := bytes.Count(data, []byte{'\n'})
 		batch.Huge = sc.account(data, count) || batch.Huge
 		batch.Counts = append(batch.Counts, int32(count))
+		batch.lineLn = sc.lineLn
 		sc.next++
 		read += n
 	}
@@ -157,6 +159,9 @@ func (s *bigStore) apply(batch IndexBatch) {
 		}
 		s.g.nl[s.g.scanned+1] = s.g.nl[s.g.scanned] + int64(c)
 		s.g.scanned++
+	}
+	if len(batch.Counts) > 0 {
+		s.lineLn = batch.lineLn
 	}
 	s.huge = s.huge || batch.Huge
 	if wasProvisional && !s.g.provisional() {

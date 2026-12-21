@@ -269,3 +269,34 @@ func TestAnchorMasksAreMadeOnce(t *testing.T) {
 		}
 	}
 }
+
+func TestHugeLineEndEmptyMatch(t *testing.T) {
+	const cols = 90
+	b, _ := largeBuffer(t, strings.Repeat("界", cols))
+	q := Query{Text: "$", Regex: true}
+	want := m(0, cols, 0, cols)
+	sc, err := NewScan(b.Snapshot(), q, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sc.Close()
+	sc.huge = hugeSpan{window: 15, margin: 4}
+	for !sc.Done() {
+		if _, err := sc.Step(0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := sc.Matches(); !equalMatches(got, []Match{want}) {
+		t.Errorf("scan = %v, want %v", got, want)
+	}
+	snap := b.Snapshot()
+	defer snap.Release()
+	for _, col := range []int{0, cols - 1, cols, cols + 1} {
+		for _, dir := range []Dir{Forward, Backward} {
+			got, found, _ := budgetedFindNext(t, snap, q, buffer.Pos{Col: col}, dir, 1)
+			if !found || got != want {
+				t.Errorf("from %d dir %d: got %v, found %v, want %v", col, dir, got, found, want)
+			}
+		}
+	}
+}

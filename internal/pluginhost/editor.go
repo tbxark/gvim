@@ -5,8 +5,6 @@ import (
 	"github.com/tbxark/gvim/document"
 	"path/filepath"
 
-	"github.com/alecthomas/chroma/v2/lexers"
-
 	"github.com/tbxark/gvim/buffer"
 	"github.com/tbxark/gvim/decorations"
 	"github.com/tbxark/gvim/editor"
@@ -170,7 +168,7 @@ func (p *pluginEditor) info(d *document.Document, active bool) pluginapi.BufferI
 }
 
 // language is the language set with Set Language, else the one the file name gives
-// (lower case, as lexers.Get takes it), else "".
+// (lower case), else "".
 func (p *pluginEditor) language(d *document.Document) string {
 	if l := d.Language(); l != "" {
 		return l
@@ -189,15 +187,12 @@ func (p *pluginEditor) language(d *document.Document) string {
 	return l
 }
 
-// pluginMaxLanguageName is longer than every lexer name and alias of chroma (27 bytes) and
-// than any file name it recognises. lexers.Get matches the name against every file name glob,
-// which costs time in proportion to its length, and a plugin's name is not bounded by the
-// time budget (one host call), so longer names are refused before the lookup.
+// Bound plugin-supplied names before lookup and when reporting errors.
 const pluginMaxLanguageName = 32
 
 // knownLanguage reports whether a lexer answers to name.
 func knownLanguage(name string) bool {
-	return len(name) <= pluginMaxLanguageName && lexers.Get(name) != nil
+	return len(name) <= pluginMaxLanguageName && syntax.LexerByName(name) != nil
 }
 
 // unknownLanguage is the error for a name knownLanguage refuses; it does not echo a long name.

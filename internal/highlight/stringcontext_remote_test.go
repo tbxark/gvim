@@ -148,7 +148,9 @@ func TestStringContextRemoteLargeEditing(t *testing.T) {
 	if !doc.LineLoaded(0) {
 		t.Fatal("line 0 did not load")
 	}
-	strCtx, nonCodeCtx := NewContextPair()
+	paint := New()
+	paint.LineSpans(doc, 0)
+	strCtx, nonCodeCtx := paint.ContextPair()
 	ed.SetStringContext(strCtx)
 	ed.SetNonCodeContext(nonCodeCtx)
 	reads, bytes := access.counts()

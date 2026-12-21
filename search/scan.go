@@ -168,16 +168,15 @@ func (sc *Scan) window1() {
 	sc.line = first + n
 	sc.stats.BytesScanned += int64(len(text))
 	d := newWindow(first, text)
-	cur := newOffsetPos(d.text, buffer.Pos{Line: d.first})
-	for _, loc := range d.locate(sc.re, sc.q) {
+	// One extra match distinguishes a full result from a truncated one.
+	sc.stats.RunesCounted += d.visit(sc.re, sc.q, sc.limit-len(sc.matches)+1, func(m Match) bool {
 		if len(sc.matches) >= sc.limit {
 			sc.capped = true
-			break
+			return false
 		}
-		start := cur.pos(loc[0])
-		sc.matches = append(sc.matches, Match{Start: start, End: cur.pos(loc[1])})
-	}
-	sc.stats.RunesCounted += cur.counted
+		sc.matches = append(sc.matches, m)
+		return true
+	})
 	if sc.capped {
 		sc.finish()
 		return

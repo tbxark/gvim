@@ -45,8 +45,9 @@ type Buffer struct {
 	// and leaves lines nil. See OpenLarge.
 	big *bigStore
 
-	undo []*group
-	redo []*group
+	undo      []*group
+	redo      []*group
+	undoBytes int64 // total cost of the groups on undo, excluding any open transaction
 	// open reports whether the newest undo group may absorb the next edit.
 	open bool
 	// depth counts the Group calls in progress. txn collects the edits made
@@ -420,6 +421,11 @@ func (b *Buffer) Insert(p Pos, s string) Pos {
 	if b.big != nil {
 		return b.bigInsert(p, s)
 	}
+	// Store the same runes in history as in the line. Otherwise two separately
+	// invalid byte sequences can become a single valid rune when edits merge.
+	if !utf8.ValidString(s) {
+		s = string([]rune(s))
+	}
 	var c Change
 	if b.obs != nil {
 		c = b.changeOf(p, p, s, "")
@@ -477,6 +483,19 @@ func (b *Buffer) MarkSaved() {
 	b.resetSpan()
 }
 
+// MarkSavedVersion records a successful asynchronous save of a version
+// obtained from this buffer. Undo and Redo can return to that version even
+// when the user changed the buffer during the write.
+func (b *Buffer) MarkSavedVersion(version uint64) {
+	if version == b.ver {
+		b.MarkSaved()
+		return
+	}
+	b.saved = version
+	// The previous edit span was relative to a different saved version.
+	b.span = editSpan{}
+}
+
 // MarkUnsaved makes the buffer count as modified without changing its text or its
 // history: it takes a fresh version, so Modified is true until the next MarkSaved.
 // A mirror of a modified buffer uses it to show the same unsaved state.
@@ -514,8 +533,7 @@ func (b *Buffer) insertRaw(p Pos, s string) Pos {
 		return end
 	}
 	parts := strings.Split(s, "\n")
-	head := slices.Clone(line[:p.Col])
-	tail := slices.Clone(line[p.Col:])
+	head, tail := line[:p.Col], line[p.Col:]
 	inserted := make([][]rune, 0, len(parts))
 	inserted = append(inserted, slices.Concat(head, []rune(parts[0])))
 	for _, part := range parts[1 : len(parts)-1] {

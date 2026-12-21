@@ -3,9 +3,6 @@ package syntax
 import (
 	"regexp"
 	"strings"
-
-	"github.com/alecthomas/chroma/v2"
-	"github.com/alecthomas/chroma/v2/lexers"
 )
 
 // The markdown tokenizer. It reads blocks line by line and the inline marks of each
@@ -163,7 +160,7 @@ func (t *mdTokenizer) frontMatterEnd() int {
 func (t *mdTokenizer) addFrontMatter(end int) {
 	t.add(0, 0, len(strings.TrimRight(t.text[0], "\r")), KindOperator)
 	t.add(end, 0, len(strings.TrimRight(t.text[end], "\r")), KindOperator)
-	if lex := lexers.Get("yaml"); lex != nil && end > 1 {
+	if lex := LexerByName("yaml"); lex != nil && end > 1 {
 		if spans, err := Tokenize(lex, t.text[1:end]); err == nil {
 			copy(t.raw[1:end], spans)
 		}
@@ -218,7 +215,7 @@ func closesFence(line, marker string) bool {
 // fenceLexer returns the lexer that the info string of a fence names, or nil. The
 // language is the first word, which may be written "go", "{.python}", "js {1,3}" or
 // "language-go". A name that is plain text has no lexer: its lines are strings.
-func fenceLexer(info string) chroma.Lexer {
+func fenceLexer(info string) *Lexer {
 	word := strings.TrimLeft(info, "{. \t")
 	if k := strings.IndexAny(word, " \t{},="); k >= 0 {
 		word = word[:k]
@@ -227,11 +224,11 @@ func fenceLexer(info string) chroma.Lexer {
 	if word == "" {
 		return nil
 	}
-	lex := lexers.Get(word)
+	lex := LexerByName(word)
 	if lex == nil {
-		lex = lexers.Match("x." + word)
+		lex = filenameLexer("x." + word)
 	}
-	if lex == nil || lex.Config().Name == "plaintext" {
+	if lex == nil || lex.Name() == "plaintext" {
 		return nil
 	}
 	return lex

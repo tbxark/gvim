@@ -28,7 +28,7 @@ func TestDocumentLexerReadsOnlyTheHeadOfALargeDocument(t *testing.T) {
 	if !headDetected {
 		t.Fatal("the head was not available to choose the lexer")
 	}
-	if lexer == nil || lexer.Config().Name != "Python" {
+	if lexer == nil || lexer.Name() != "Python" {
 		t.Fatalf("lexer = %v, want Python from the shebang", lexer)
 	}
 	if st := doc.Buffer.Stats(); st.MaterializedBytes != 0 || st.OverCap != 0 {

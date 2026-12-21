@@ -290,10 +290,12 @@ func GutterWidth(lines int) int {
 // frame is the per-call state of one Render, Caret or Hit: the document, the
 // window and the derived geometry. It is built once and passed by value.
 type frame struct {
-	doc    Document
-	styles Styles
-	w, h   int // h is the number of text rows; the horizontal bar is not one
-	lines  int
+	// paintText recycles cells only after the last row of a line is drawn.
+	cellBuf []cell
+	doc     Document
+	styles  Styles
+	w, h    int // h is the number of text rows; the horizontal bar is not one
+	lines   int
 	// display is the line count that sizes the gutter and the scrollbar thumb. It is
 	// lines, except in a large document whose line index is still being built, where
 	// it is the estimate of the final count when that is larger.
@@ -803,6 +805,7 @@ type rowInfo struct {
 // row list in order.
 func (f frame) paintText(g *grid.Grid) []rowInfo {
 	rows := make([]rowInfo, 0, f.h)
+	var painted []rowDesc
 	y, i := 0, f.top
 	for ; i < f.lines && y < f.h; i = f.next(i) {
 		ex := f.extrasFor(i)
@@ -838,12 +841,16 @@ func (f frame) paintText(g *grid.Grid) []rowInfo {
 			}
 		}
 		if showText {
-			for _, rd := range f.lineRows(i, true, skip, f.h-y) {
+			painted = f.lineRows(painted, i, true, skip, f.h-y)
+			for _, rd := range painted {
 				if f.fill != nil && i == f.top && above+rd.k < f.topRow {
 					continue // a pane with fillers counts the rows of the top block in topRow
 				}
 				rows = f.paintLineRow(g, rows, i, rd, y, cur)
 				y++
+				if rd.last && !rd.ln.long {
+					f.cellBuf = rd.ln.cells[:0]
+				}
 			}
 		}
 		// The extra rows below the line, in slice order: the first one is nearest the line.
@@ -1362,7 +1369,7 @@ func (f frame) cellOf(p buffer.Pos) (x, y int, ok bool) {
 			if i == p.Line {
 				return f.tallCellOf(i, anchor, p, y)
 			}
-			y += len(f.lineRows(i, false, anchor, f.h-y))
+			y += len(f.lineRows(nil, i, false, anchor, f.h-y))
 			continue
 		}
 		ln := f.layoutLine(i, false)

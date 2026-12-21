@@ -59,7 +59,7 @@ func stdinHasNUL(data []byte) bool {
 
 // stdinLanguage names the lexer for the piped content: --stdin-name is treated as the
 // file name (so its extension decides), else the content is sniffed the way a new file's
-// path-less content is (shebang, then chroma's analysis).
+// path-less content is (shebang, then limn's analysis).
 func stdinLanguage(opts Options) string {
 	if opts.StdinName != "" {
 		return syntax.FileLanguage(opts.StdinName)
@@ -67,7 +67,7 @@ func stdinLanguage(opts Options) string {
 	if len(opts.Stdin) == 0 {
 		return ""
 	}
-	name := strings.ToLower(syntax.Detect("", opts.Stdin).Config().Name)
+	name := strings.ToLower(syntax.Detect("", opts.Stdin).Name())
 	if name == "" || syntax.IsPlain(name) {
 		return ""
 	}

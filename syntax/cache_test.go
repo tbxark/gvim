@@ -3,15 +3,13 @@ package syntax
 import (
 	"strings"
 	"testing"
-
-	"github.com/alecthomas/chroma/v2/lexers"
 )
 
 // TestHighlighterRevisionHitAndMiss is the spec's cache check: the same
-// revision is a hit, and a new revision re-lexes the whole buffer.
+// revision is a hit, and a new revision scans the edited text.
 func TestHighlighterRevisionHitAndMiss(t *testing.T) {
 	calls := 0
-	h := NewHighlighter(countingLexer{Lexer: lexers.Get("python"), calls: &calls})
+	h := NewHighlighter(countingLexer(&calls))
 	text := []string{"def f():", "    return 1"}
 
 	h.Lines(7, text)
@@ -38,7 +36,7 @@ func bigLines(n, size int) []string {
 
 func TestHighlighterSizeGuardSkipsLexing(t *testing.T) {
 	calls := 0
-	h := NewHighlighter(countingLexer{Lexer: lexers.Get("go"), calls: &calls})
+	h := NewHighlighter(countingLexer(&calls))
 	text := bigLines(3, 1<<20) // 3 MiB, above MaxHighlightBytes
 	spans := h.Lines(1, text)
 	if calls != 0 {
@@ -57,7 +55,7 @@ func TestHighlighterSizeGuardSkipsLexing(t *testing.T) {
 
 func TestHighlighterAtLimitIsLexed(t *testing.T) {
 	calls := 0
-	h := NewHighlighter(countingLexer{Lexer: lexers.Get("go"), calls: &calls})
+	h := NewHighlighter(countingLexer(&calls))
 	// Two lines of 1 MiB - 1 bytes plus one newline each make 2 MiB exactly.
 	text := bigLines(2, MaxHighlightBytes/2-1)
 	h.Lines(1, text)
@@ -70,7 +68,7 @@ func TestHighlighterAtLimitIsLexed(t *testing.T) {
 }
 
 func TestHighlighterSkippedClearsWhenSmall(t *testing.T) {
-	h := NewHighlighter(lexers.Get("go"))
+	h := NewHighlighter(LexerByName("go"))
 	h.Lines(1, bigLines(3, 1<<20))
 	if !h.Skipped() {
 		t.Fatal("expected skip for large buffer")
@@ -88,7 +86,7 @@ func TestDetectUntitledShebangIsShell(t *testing.T) {
 		"#!/bin/sh\necho hi\n",
 		"#!/usr/bin/env bash\necho hi\n",
 	} {
-		got := Detect("", []byte(src)).Config().Name
+		got := Detect("", []byte(src)).Name()
 		if got != "Bash" {
 			t.Errorf("Detect(untitled %q) = %q, want Bash", src[:12], got)
 		}
@@ -98,7 +96,7 @@ func TestDetectUntitledShebangIsShell(t *testing.T) {
 func BenchmarkTokenizeGo(b *testing.B) {
 	unit := "func add(x int, y int) int { return x + y*42 } // sum of two ints\n"
 	text := strings.Split(strings.Repeat(unit, (2<<20)/len(unit)), "\n")
-	lexer := lexers.Get("go")
+	lexer := LexerByName("go")
 	b.SetBytes(int64(size(text)))
 	b.ResetTimer()
 	for b.Loop() {

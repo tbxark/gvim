@@ -3,7 +3,7 @@ package syntax
 import "github.com/tbxark/gvim/theme"
 
 // Kind is the highlight class of a span. The set is intentionally small;
-// several chroma token types map to the same Kind.
+// several limn token types map to the same Kind.
 type Kind uint8
 
 // Kinds, in the order Kind values are listed in this package.

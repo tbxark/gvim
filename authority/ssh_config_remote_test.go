@@ -29,6 +29,7 @@ import (
 // in-process server named by ProxyJump in the user config, with the target
 // reached over the jump's direct-tcpip tunnel.
 func TestSSHProxyJumpThroughConfig(t *testing.T) {
+	t.Setenv("SSH_AUTH_SOCK", "")
 	target := newFakeSSH(t)
 	jump := newFakeSSH(t)
 	cfgPath := filepath.Join(t.TempDir(), "config")

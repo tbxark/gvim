@@ -24,9 +24,14 @@ type SavePlan struct {
 	reservation *sharedSaveReservation
 }
 
-// Release ends a plan's Save As reservation (if any). ApplySavePlan calls it for every
-// plan; this is the hook for a caller that drops a plan without applying it.
+// Release drops the plan's snapshots and Save As reservation. ApplySavePlan
+// calls it after Run. Call it directly when abandoning a plan before Run.
 func (p SavePlan) Release() {
+	for _, j := range p.jobs {
+		if lg := j.LargeSave(); lg != nil {
+			lg.Snap.Release()
+		}
+	}
 	if p.reservation != nil {
 		p.reservation.Release()
 	}

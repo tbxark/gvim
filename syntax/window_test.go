@@ -3,8 +3,6 @@ package syntax
 import (
 	"slices"
 	"testing"
-
-	"github.com/alecthomas/chroma/v2/lexers"
 )
 
 func TestWindowLine(t *testing.T) {
@@ -29,7 +27,7 @@ func TestWindowLine(t *testing.T) {
 // TestLinesWindowScrollByOneMapsRightLines checks that two windows of the same
 // version and length that differ in First hold the spans of their own text.
 func TestLinesWindowScrollByOneMapsRightLines(t *testing.T) {
-	h := NewHighlighter(lexers.Get("go"))
+	h := NewHighlighter(LexerByName("go"))
 	lines := []string{"package main", "// note", "func f() {}", "var x = 1", "return"}
 	a := h.LinesWindow(3, 0, lines[:3])
 	b := h.LinesWindow(3, 1, lines[1:4])
@@ -55,7 +53,7 @@ func TestLinesWindowScrollByOneMapsRightLines(t *testing.T) {
 
 func TestLinesWindowCachePerWindowKey(t *testing.T) {
 	calls := 0
-	h := NewHighlighter(countingLexer{Lexer: lexers.Get("python"), calls: &calls})
+	h := NewHighlighter(countingLexer(&calls))
 	text := []string{"def f():", "    return 1"}
 	h.LinesWindow(1, 0, text)
 	h.LinesWindow(1, 0, text)
@@ -79,7 +77,7 @@ func TestLinesWindowCachePerWindowKey(t *testing.T) {
 
 func TestLinesWindowKeepsTheNewestFour(t *testing.T) {
 	calls := 0
-	h := NewHighlighter(countingLexer{Lexer: lexers.Get("python"), calls: &calls})
+	h := NewHighlighter(countingLexer(&calls))
 	text := []string{"x = 1"}
 	for first := range 5 {
 		h.LinesWindow(1, first, text)
@@ -99,7 +97,7 @@ func TestLinesWindowKeepsTheNewestFour(t *testing.T) {
 
 func TestLinesWindowOversizeIsPlain(t *testing.T) {
 	calls := 0
-	h := NewHighlighter(countingLexer{Lexer: lexers.Get("go"), calls: &calls})
+	h := NewHighlighter(countingLexer(&calls))
 	text := bigLines(3, 1<<20)
 	w := h.LinesWindow(1, 100, text)
 	if calls != 0 || !h.Skipped() {
@@ -114,7 +112,7 @@ func TestLinesWindowOversizeIsPlain(t *testing.T) {
 
 func TestInvalidateDropsWindows(t *testing.T) {
 	calls := 0
-	h := NewHighlighter(countingLexer{Lexer: lexers.Get("python"), calls: &calls})
+	h := NewHighlighter(countingLexer(&calls))
 	text := []string{"x = 1"}
 	h.LinesWindow(1, 0, text)
 	h.Invalidate()

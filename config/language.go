@@ -118,7 +118,7 @@ var builtinLanguages = map[string]LanguageSettings{
 }
 
 // languageAliases maps the lowercased language names that gvim's highlighter gives
-// (chroma lexer names) to Fresh's language ids, where the two differ. A name that is
+// to Fresh's language ids, where the two differ. A name that is
 // not here is its own id, lowercased. Names that cover several Fresh ids (TeX is both
 // latex and tex, JSON is json and jsonc) are left out; the file name decides those.
 var languageAliases = map[string]string{
@@ -569,8 +569,8 @@ func (c Config) entry(id string) (LanguageSettings, bool) {
 }
 
 // resolveLanguage returns the id of the entry for a document. See EditorFor. A file
-// name match comes first, as in Fresh, so that a justfile, which chroma lexes as a
-// Makefile, gets the justfile entry. Then the language name, if an entry exists for it,
+// name match comes first, as in Fresh, so that a file such as a justfile
+// gets its own entry. Then the language name, if an entry exists for it,
 // then a file extension match; else the name as is.
 func (c Config) resolveLanguage(language, path string) string {
 	if id := c.matchFilename(path); id != "" {

@@ -16,6 +16,7 @@ func isolateConfig(t *testing.T) {
 	t.Helper()
 	home := tempHome(t)
 	t.Setenv("HOME", home)
+	t.Setenv("NO_COLOR", "")
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 	t.Setenv("XDG_STATE_HOME", filepath.Join(home, ".local", "state"))
 	t.Setenv("AppData", home)

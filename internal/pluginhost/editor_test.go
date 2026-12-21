@@ -697,9 +697,7 @@ func TestEditorErrMapping(t *testing.T) {
 	}
 }
 
-// chroma's lexers.Get also matches the name against every lexer's file name globs, which
-// costs about 0.4 ms per byte; a plugin may pass a name of megabytes. A name longer than any
-// lexer name is refused before the lookup, and the error does not echo it.
+// Reject oversized language names without echoing them in the error.
 func TestPluginLanguageNameIsBoundedBeforeLookup(t *testing.T) {
 	if testing.Short() {
 		t.Skip("wall-clock budget: the non-race budget job runs it")

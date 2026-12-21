@@ -3,7 +3,6 @@ package search
 import (
 	"math"
 	"regexp"
-	"slices"
 
 	"github.com/tbxark/gvim/buffer"
 )
@@ -175,9 +174,28 @@ func (n *nextSearch) account(text string) error {
 	return n.s.Err()
 }
 
-// locate returns the matches in the window, in order, with buffer positions.
-func (n *nextSearch) locate(first int, text string) []hit {
-	return newWindow(first, text).hits(n.re, n.q)
+// locate keeps only the first eligible forward match or the last backward
+// match. Walk from the window start to preserve non-overlap and word boundaries.
+func (n *nextSearch) locate(first int, text string, wrapped bool) (found Match, ok bool) {
+	limit := -1
+	if n.dir == Forward && (wrapped || !((buffer.Pos{Line: first}).Less(n.from))) {
+		limit = 1
+	}
+	newWindow(first, text).visit(n.re, n.q, limit, func(m Match) bool {
+		before := m.Start.Less(n.from)
+		if n.dir == Backward {
+			if before != wrapped {
+				found, ok = m, true
+			}
+			return before || wrapped
+		}
+		if before == wrapped {
+			found, ok = m, true
+			return false
+		}
+		return !wrapped
+	})
+	return found, ok
 }
 
 // forward searches the lines of p from lo upwards for the first match on the
@@ -204,14 +222,8 @@ func (n *nextSearch) forward(p phase) (Match, bool, bool, error) {
 		if err := n.account(text); err != nil {
 			return Match{}, false, false, err
 		}
-		for _, h := range n.locate(first, text) {
-			if h.Start.Less(n.from) != p.wrapped {
-				if p.wrapped {
-					break // every later match starts at or after from too
-				}
-				continue
-			}
-			return h.Match, true, true, nil
+		if m, ok := n.locate(first, text, p.wrapped); ok {
+			return m, true, true, nil
 		}
 		line = first + count
 	}
@@ -252,15 +264,8 @@ func (n *nextSearch) backward(p phase) (Match, bool, bool, error) {
 		if err := n.account(text); err != nil {
 			return Match{}, false, false, err
 		}
-		hits := n.locate(first, text)
-		for _, h := range slices.Backward(hits) {
-			if h.Start.Less(n.from) == p.wrapped {
-				if p.wrapped {
-					break // every earlier match starts before from too
-				}
-				continue
-			}
-			return h.Match, true, true, nil
+		if m, ok := n.locate(first, text, p.wrapped); ok {
+			return m, true, true, nil
 		}
 		to = first
 	}

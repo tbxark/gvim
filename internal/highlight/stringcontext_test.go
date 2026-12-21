@@ -271,3 +271,29 @@ func TestStringContextSameLineCountEditInvalidatesHighlighter(t *testing.T) {
 		t.Fatal("expected c.hl to be reused across edits on the same document/lexer")
 	}
 }
+
+func TestContextReusesCurrentPaintOnly(t *testing.T) {
+	for _, tail := range []string{"", strings.Repeat("var x = 42\n", 10000)} {
+		doc := openText(t, "x.go", "x := \"中\"\n// comment\n"+tail).Active()
+		paint := New()
+		c := &stringCache{paint: paint}
+		paint.LineSpans(doc, 0)
+		p := buffer.Pos{Col: 6}
+		if !c.inString(doc, p) || c.nonCode(doc, 1) == nil || c.lexed != 0 {
+			t.Fatalf("paint not shared, windowed=%v, extra scans=%d", paint.Windowed(doc), c.lexed)
+		}
+		doc.Buffer.Insert(buffer.Pos{}, "//")
+		if c.inString(doc, p) || c.lexed != 1 {
+			t.Fatal("used stale paint after edit")
+		}
+		doc.SetBuffer(buffer.New("var a = 42\n"))
+		if c.inString(doc, p) || c.nonCode(doc, 0) != nil {
+			t.Fatal("used stale spans after reload")
+		}
+		doc.SetBuffer(buffer.New("x := \"中\"\n"))
+		paint.LineSpans(doc, 0)
+		if !c.inString(doc, p) || c.lexed != 2 {
+			t.Fatal("did not share refreshed spans")
+		}
+	}
+}

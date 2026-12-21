@@ -10,8 +10,8 @@ safely. It ships as a single static binary with no runtime dependencies.
 ## Highlights
 
 - **Code viewer with read-only protection**: `gvim -R` locks every buffer against accidental
-  edits, pastes, and saves. Syntax highlighting for 30+ languages, code folding, sticky scroll,
-  and windowed streaming for 100+ MiB files.
+  edits, pastes, and saves. Syntax highlighting for 180+ languages with
+  [limn](https://github.com/ekesti/limn), code folding, sticky scroll, and windowed streaming for 100+ MiB files.
 - **LSP navigation**: definition, implementation, references with preview, document and workspace
   symbols, call hierarchy, hover, diagnostics, and a cross-file back/forward history
   (`Alt+Left` / `Alt+Right`).

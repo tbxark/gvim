@@ -57,11 +57,16 @@ func (e *Editor) ApplySaves(results []document.SaveResult) error {
 			d.SetEncodingLabel(r.Job.Label)
 		}
 		d.Disk = r.Disk
-		if d.ContentMark() == (document.ContentMark{Text: r.Job.Text}) {
+		// A matching version avoids rebuilding the whole text on the UI thread.
+		// An edit and its inverse may also produce identical text at a new version.
+		current := d.Version()
+		if current == r.Job.Version || d.ContentMark() == (document.ContentMark{Text: r.Job.Text}) {
 			d.Buffer.MarkSaved()
 			if r.Job.MetadataUnchanged() {
 				d.MetaDirty = false
 			}
+		} else if current.Gen == r.Job.Version.Gen {
+			d.Buffer.MarkSavedVersion(r.Job.Version.Ver)
 		}
 	}
 	return errors.Join(errs...)

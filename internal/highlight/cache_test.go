@@ -1,12 +1,14 @@
 package highlight
 
 import (
-	"github.com/tbxark/gvim/document"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/tbxark/gvim/buffer"
+	"github.com/tbxark/gvim/document"
 	"github.com/tbxark/gvim/editor"
 	"github.com/tbxark/gvim/internal/apptest"
 	"github.com/tbxark/gvim/syntax"
@@ -142,5 +144,29 @@ func TestCacheLexerFollowsSaveAs(t *testing.T) {
 	}
 	if spans := c.Lines(ed.Active()); len(spans) == 0 || len(spans[0]) == 0 {
 		t.Fatalf("main.go spans = %v, want Go spans", spans)
+	}
+}
+
+func BenchmarkHighlightEdit(b *testing.B) {
+	const line = "func add(x, y int) int { return x+y } // addition\n"
+	for _, kib := range []int{16, 48, 96, 192, 512} {
+		b.Run(fmt.Sprintf("%dKiB", kib), func(b *testing.B) {
+			doc := document.NewDocument("bench.go", strings.Repeat(line, kib*1024/len(line)))
+			c := New()
+			mid := doc.Buffer.Lines() / 2
+			c.LineSpans(doc, mid)
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := range b.N {
+				if i%2 == 0 {
+					doc.Buffer.Insert(buffer.Pos{Line: mid}, "x")
+				} else {
+					doc.Buffer.Undo()
+				}
+				if len(c.LineSpans(doc, mid)) == 0 {
+					b.Fatal("missing spans")
+				}
+			}
+		})
 	}
 }

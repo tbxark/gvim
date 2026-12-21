@@ -256,34 +256,31 @@ func TestFindManyMatchesOnOneLine(t *testing.T) {
 	}
 }
 
-func TestCompiledQueryFindStringMatchesFind(t *testing.T) {
+func TestCompiledQueryFindString(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
 		name string
 		text string
 		q    Query
+		want []Match
 	}{
-		{"empty text zero-width regex ^", "", Query{Text: "^", Regex: true}},
-		{"empty text zero-width regex $", "", Query{Text: "$", Regex: true}},
-		{"empty text literal", "", Query{Text: "foo"}},
-		{"case-insensitive literal", "Foo bar FOO baz", Query{Text: "foo"}},
-		{"case-sensitive literal", "Foo bar FOO foo", Query{Text: "foo", CaseSensitive: true}},
-		{"whole word utf8", "café café_2 Café", Query{Text: "café", WholeWord: true}},
-		{"regex multiline", "alpha 1\nbeta 22\n", Query{Text: `[a-z]+\s+\d+`, Regex: true}},
+		{"empty text zero-width regex ^", "", Query{Text: "^", Regex: true}, []Match{m(0, 0, 0, 0)}},
+		{"empty text zero-width regex $", "", Query{Text: "$", Regex: true}, []Match{m(0, 0, 0, 0)}},
+		{"empty text literal", "", Query{Text: "foo"}, nil},
+		{"case-insensitive literal", "Foo bar FOO baz", Query{Text: "foo"}, []Match{m(0, 0, 0, 3), m(0, 8, 0, 11)}},
+		{"case-sensitive literal", "Foo bar FOO foo", Query{Text: "foo", CaseSensitive: true}, []Match{m(0, 12, 0, 15)}},
+		{"whole word utf8", "café café_2 Café", Query{Text: "café", WholeWord: true}, []Match{m(0, 0, 0, 4), m(0, 12, 0, 16)}},
+		{"regex multiline", "alpha 1\nbeta 22\n", Query{Text: `[a-z]+\s+\d+`, Regex: true}, []Match{m(0, 0, 0, 7), m(1, 0, 1, 7)}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			want, err := Find(buffer.New(tc.text), tc.q)
-			if err != nil {
-				t.Fatal(err)
-			}
 			cq, err := CompileQuery(tc.q)
 			if err != nil {
 				t.Fatal(err)
 			}
 			got := cq.FindString(tc.text)
-			if !slices.Equal(got, want) {
-				t.Fatalf("FindString = %v, want %v", got, want)
+			if !slices.Equal(got, tc.want) {
+				t.Fatalf("FindString = %v, want %v", got, tc.want)
 			}
 		})
 	}

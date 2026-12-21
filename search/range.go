@@ -63,7 +63,8 @@ func FindRange(b *buffer.Buffer, q Query, from, to buffer.Pos, limit int) (ms []
 	if to.Less(from) {
 		from, to = to, from
 	}
-	if rangeBytes(b, from, to) > MaxRangeBytes {
+	size := rangeBytes(b, from, to)
+	if size > MaxRangeBytes {
 		return nil, false, ErrRangeTooLarge
 	}
 	var next func(text string, limit int) ([][2]int, error)
@@ -73,7 +74,7 @@ func FindRange(b *buffer.Buffer, q Query, from, to buffer.Pos, limit int) (ms []
 			return nil, false, err
 		}
 		// The cost is known from the size of the range, before any text is read.
-		if _, complete := re.LiteralPrefix(); !complete && int64(rangeBytes(b, from, to))*int64(programSize(re)) > MaxRegexWork {
+		if _, complete := re.LiteralPrefix(); !complete && int64(size)*int64(programSize(re)) > MaxRegexWork {
 			return nil, false, ErrTooCostly
 		}
 		next = func(text string, limit int) ([][2]int, error) { return regexOffsets(re, q, text, limit) }
@@ -186,39 +187,54 @@ func newLiteralSearch(q Query) *literalSearch {
 }
 
 func (l *literalSearch) offsets(text string, limit int) [][2]int {
-	q := l.q
 	var out [][2]int
+	if limit > 0 {
+		l.each(text, func(start, end int) bool {
+			out = append(out, [2]int{start, end})
+			return len(out) < limit
+		})
+	}
+	return out
+}
+
+// each visits non-overlapping literal matches until yield returns false.
+func (l *literalSearch) each(text string, yield func(start, end int) bool) {
+	q := l.q
+	if q.Text == "" {
+		return
+	}
 	if l.sc != nil {
-		// One pass: after a rejected candidate the scan goes on from where it
-		// is, which finds the matches that overlap it, as Find does.
+		// Continue from a rejected candidate to keep overlapping matches.
 		l.sc.start(text, 0)
-		for len(out) < limit {
+		for {
 			s, e := l.sc.next()
 			if s < 0 {
-				break
+				return
 			}
 			if !q.WholeWord || isWholeWord(text, s, e) {
-				out = append(out, [2]int{s, e})
+				if !yield(s, e) {
+					return
+				}
 				l.sc.reset(e)
 			}
 		}
-		return out
 	}
-	for pos := 0; pos <= len(text) && len(out) < limit; {
+	for pos := 0; pos < len(text); {
 		s := strings.Index(text[pos:], q.Text)
 		if s < 0 {
-			break
+			return
 		}
 		s, e := pos+s, pos+s+len(q.Text)
 		if !q.WholeWord || isWholeWord(text, s, e) {
-			out = append(out, [2]int{s, e})
+			if !yield(s, e) {
+				return
+			}
 			pos = e
 			continue
 		}
 		_, size := utf8.DecodeRuneInString(text[s:])
 		pos = s + size
 	}
-	return out
 }
 
 // foldNeedle is a needle prepared for a search that ignores case: its runes in

@@ -1,7 +1,5 @@
 package buffer
 
-import "unicode/utf8"
-
 // MaxRemoved is the longest removed text a Change carries. A deletion of more
 // bytes reports Removed as "".
 const MaxRemoved = 64 << 10
@@ -48,10 +46,6 @@ func (b *Buffer) SetObserver(fn func(Change)) {
 // changeOf describes an edit about to be made, before the buffer changes. It
 // is only called when an observer is installed.
 func (b *Buffer) changeOf(from, to Pos, text, removed string) Change {
-	// The buffer stores runes, so each invalid byte it was given is held as
-	// U+FFFD. A consumer that applies Text to a mirror must get those bytes.
-	// Undo hands back the text of an insert as removed text.
-	text, removed = asStored(text), asStored(removed)
 	if len(removed) > MaxRemoved {
 		removed = ""
 	}
@@ -60,14 +54,6 @@ func (b *Buffer) changeOf(from, to Pos, text, removed string) Change {
 		FromByte: b.ByteCol(from), ToByte: b.ByteCol(to),
 		Text: text, Removed: removed,
 	}
-}
-
-// asStored returns s as the buffer holds it: UTF-8 of its runes.
-func asStored(s string) string {
-	if utf8.ValidString(s) {
-		return s
-	}
-	return string([]rune(s))
 }
 
 // notify reports c, with the current version, to the observer.

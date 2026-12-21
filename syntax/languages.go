@@ -3,13 +3,9 @@ package syntax
 import (
 	"slices"
 	"strings"
-
-	"github.com/alecthomas/chroma/v2/lexers"
 )
 
-// maxLanguageName is longer than every lexer name and alias of chroma. lexers.Get
-// matches a name against every file name glob, which costs time in proportion to
-// its length, so Lookup refuses a longer name before the search.
+// Bound names before case folding input from commands and plugins.
 const maxLanguageName = 32
 
 // Languages returns the names of the languages that have a lexer, sorted without
@@ -17,9 +13,9 @@ const maxLanguageName = 32
 // a language. A name from the list is accepted by Lookup.
 func Languages() []string {
 	var names []string
-	for _, n := range lexers.Names(false) {
-		if !IsPlain(n) {
-			names = append(names, n)
+	for _, n := range registry.Names() {
+		if n != "plain" {
+			names = append(names, lexers[n].Name())
 		}
 	}
 	slices.SortFunc(names, func(a, b string) int {
@@ -32,17 +28,9 @@ func Languages() []string {
 // for, as Languages spells it. ok is false for a name no lexer answers to and for
 // the plain-text names.
 func Lookup(name string) (string, bool) {
-	name = strings.TrimSpace(name)
-	if name == "" || len(name) > maxLanguageName {
+	l := LexerByName(name)
+	if l == nil || IsPlain(l.Name()) {
 		return "", false
 	}
-	lx := lexers.Get(name)
-	if lx == nil {
-		return "", false
-	}
-	canonical := lx.Config().Name
-	if canonical == "" || IsPlain(canonical) {
-		return "", false
-	}
-	return canonical, true
+	return l.Name(), true
 }

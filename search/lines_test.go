@@ -239,3 +239,29 @@ func TestFindLinesOnAGrowingIndex(t *testing.T) {
 		t.Fatalf("after indexing: %d lines next %d err %v", len(got), next, err)
 	}
 }
+
+func TestFindLinesChecksPastLargeLinePrefix(t *testing.T) {
+	b, _ := largeBuffer(t, strings.Repeat("x", 64)+"needle\nend")
+	for _, tc := range []struct {
+		q    Query
+		want []int
+	}{
+		{Query{Text: "needle"}, []int{0}},
+		{Query{Text: "x$", Regex: true}, nil},
+	} {
+		got, next, err := FindLines(b, LinesQuery{Query: tc.q})
+		if err != nil || next != -1 || !slices.Equal(got, tc.want) {
+			t.Errorf("%+v: got %v, next %d, error %v, want %v", tc.q, got, next, err, tc.want)
+		}
+	}
+}
+
+func TestFindLinesReportsSourceFailure(t *testing.T) {
+	b, src := largeBuffer(t, strings.Repeat("row\n", 200))
+	failure := errors.New("failed to read line")
+	src.FailNext(1, failure)
+	got, next, err := FindLines(b, LinesQuery{Query: Query{Text: "^$", Regex: true}})
+	if !errors.Is(err, failure) || got != nil || next != -1 {
+		t.Fatalf("FindLines returned %d matches, next %d, err %v", len(got), next, err)
+	}
+}

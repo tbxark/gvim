@@ -9,6 +9,13 @@ func TestDetectLanguage(t *testing.T) {
 		content  string
 		want     string
 	}{
+		{name: "extension alias", filename: "app.MJS", want: "JavaScript"},
+		{name: "special basename before txt", filename: "src/CMakeLists.txt", want: "CMake"},
+		{name: "docker variant", filename: "Dockerfile.dev", want: "Docker"},
+		{name: "dotenv variant", filename: ".env.local", want: "dotenv"},
+		{name: "plaintext beats code", filename: "notes.txt", content: "func main() {}", want: "plaintext"},
+		{name: "node interpreter", filename: "script", content: "#!/usr/bin/env node", want: "JavaScript"},
+		{name: "limn content detection", content: "<!DOCTYPE html><title>test</title>", want: "HTML"},
 		{name: "go by extension", filename: "main.go", content: "package main\n", want: "Go"},
 		{name: "python by extension", filename: "tool.py", content: "print(1)\n", want: "Python"},
 		{name: "markdown by extension", filename: "README.md", content: "# Title\n", want: "markdown"},
@@ -26,7 +33,7 @@ func TestDetectLanguage(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := Detect(tt.filename, []byte(tt.content)).Config().Name
+			got := Detect(tt.filename, []byte(tt.content)).Name()
 			if got != tt.want {
 				t.Fatalf("Detect(%q) = %q, want %q", tt.filename, got, tt.want)
 			}

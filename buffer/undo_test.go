@@ -339,4 +339,40 @@ func TestMemoryHistoryCostIsItsText(t *testing.T) {
 	if got, want := b.historyBytes(), int64(len("hello world")+len("\nabc")+len("hello")); got != want {
 		t.Fatalf("historyBytes after undo = %d, want %d", got, want)
 	}
+	b.Redo()
+	b.Undo()
+	b.Insert(Pos{}, "界")
+	if got, want := b.historyBytes(), int64(len("hello world\nabc界")); got != want {
+		t.Fatalf("historyBytes after replacing redo = %d, want %d", got, want)
+	}
+}
+
+func TestUndoKeepsInvalidBytesOfSeparateInsertsDistinct(t *testing.T) {
+	b := New("end")
+	b.Group(func() {
+		at := b.Insert(Pos{}, "\xc3")
+		b.Insert(at, "\xa9")
+	})
+	if got := b.Text(); got != "��end" {
+		t.Fatalf("after inserts = %q", got)
+	}
+	if _, ok := b.Undo(); !ok || b.Text() != "end" || b.Modified() {
+		t.Fatalf("after undo = %q, modified %v", b.Text(), b.Modified())
+	}
+	if p, ok := b.Redo(); !ok || p != (Pos{Col: 2}) || b.Text() != "��end" {
+		t.Fatalf("after redo = %q at %v", b.Text(), p)
+	}
+}
+
+func BenchmarkEditWithFullHistory(b *testing.B) {
+	buf := New("")
+	for range MaxHistoryGroups {
+		buf.Break()
+		buf.Insert(buf.End(), "x")
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		buf.Break()
+		buf.Insert(buf.End(), "x")
+	}
 }

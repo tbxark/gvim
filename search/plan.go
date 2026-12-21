@@ -27,9 +27,10 @@ func PlanReplace(b *buffer.Buffer, q Query, repl string) ([]Edit, error) {
 	if len(r.hits) == 0 {
 		return nil, nil
 	}
+	prepared := prepareReplacement(q, repl)
 	out := make([]Edit, len(r.hits))
 	for i, h := range r.hits {
-		out[i] = Edit{From: h.Start, To: h.End, Text: r.expansion(h, q, repl)}
+		out[i] = Edit{From: h.Start, To: h.End, Text: r.expandPrepared(h, q, prepared)}
 	}
 	return out, nil
 }

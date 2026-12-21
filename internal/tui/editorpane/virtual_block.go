@@ -1,7 +1,6 @@
 package editorpane
 
 import (
-	"github.com/charmbracelet/x/ansi"
 	"github.com/tbxark/gvim/document"
 
 	"github.com/tbxark/gvim/internal/tui/grid"
@@ -98,7 +97,7 @@ func (f frame) blockRuneLen(i int) int {
 func cellsWidth(cells []cell) int {
 	n := 0
 	for _, c := range cells {
-		n += ansi.StringWidth(string(c.r))
+		n += runeWidth(c.r)
 	}
 	return n
 }

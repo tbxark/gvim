@@ -35,6 +35,9 @@ type SaveJob struct {
 	large *largeSave
 	// metaVersion is the representation choice captured by PlanSave.
 	metaVersion uint64
+	// Version is the content captured after save-time edits in a memory buffer.
+	Version Version
+	access  FileAccess // the write destination when the job was planned
 }
 
 // MetadataUnchanged reports whether the document still has the encoding and
@@ -68,7 +71,7 @@ func (r SaveResult) Err() error { return r.err }
 // buffer and encodes the text. A text the codec cannot hold makes a job that fails.
 // The job checks the disk state of path, as a save to the document's own file does.
 func (d *Document) PlanSave(path string, o SaveOptions) SaveJob {
-	job := SaveJob{Doc: d, Name: d.Name(), Path: path, Expect: d.Disk, CheckDisk: true, metaVersion: d.metaVersion}
+	job := SaveJob{Doc: d, Name: d.Name(), Path: path, Expect: d.Disk, CheckDisk: true, metaVersion: d.metaVersion, access: d.access}
 	if d.binary || d.image != nil {
 		job.err = fmt.Errorf("save %s: %w", path, ErrBinary)
 		return job
@@ -79,6 +82,7 @@ func (d *Document) PlanSave(path string, o SaveOptions) SaveJob {
 		return d.planSaveLarge(path, o, job)
 	}
 	d.TidyForSave(o)
+	job.Version = d.Version()
 	job.Text = d.Buffer.Text()
 	job.Label = EncodingLabel(d.CodecName(), job.Text)
 	if d.Ends != nil {
@@ -89,6 +93,8 @@ func (d *Document) PlanSave(path string, o SaveOptions) SaveJob {
 		job.err = fmt.Errorf("save %s: %w", path, err)
 		return job
 	}
+	// Later typing must be undoable back to exactly the text being written.
+	d.Buffer.Break()
 	job.Data = data
 	return job
 }
@@ -104,17 +110,20 @@ func (j SaveJob) Run() SaveResult {
 // RunContext is Run for a caller that may stop the write. The write of a large
 // document checks ctx about every MiB, and a cancelled one removes its temporary file
 // and returns the context's error. A document that is not large is written in one go
-// and ignores ctx.
+// once started. A cancelled context prevents starting either kind of write.
 func (j SaveJob) RunContext(ctx context.Context) SaveResult {
 	if j.large != nil {
 		// The snapshot holds the file open. Every path out of Run lets go of it.
 		defer j.large.Snap.Release()
 	}
+	if err := ctx.Err(); err != nil {
+		return SaveResult{Job: j, err: err}
+	}
 	if j.err != nil {
 		return SaveResult{Job: j, err: j.err}
 	}
-	if j.Doc != nil && j.Doc.access != nil {
-		return j.runWithAccess(ctx, j.Doc.access)
+	if j.access != nil {
+		return j.runWithAccess(ctx, j.access)
 	}
 	if j.RefuseExisting && !SameFile(j.OwnPath, j.Path) && DiskStateOf(j.Path).Exists {
 		return SaveResult{Job: j, err: fmt.Errorf("save as %s: %w", j.Path, ErrExists)}

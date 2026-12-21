@@ -1,10 +1,8 @@
 package syntax
 
 import (
+	"slices"
 	"sync"
-
-	"github.com/alecthomas/chroma/v2"
-	"github.com/alecthomas/chroma/v2/lexers"
 )
 
 // MaxHighlightBytes is the largest buffer, counted as its lines plus one
@@ -12,8 +10,8 @@ import (
 // BenchmarkTokenizeGo for the measured lexing rate.
 const MaxHighlightBytes = 2 << 20
 
-// Highlighter caches the spans for one buffer. Chroma lexers are stream-based,
-// so the whole buffer is lexed once per version, not per visible line.
+// Highlighter caches the spans for one buffer. Lines reuses unchanged
+// regions across edits. LinesWindow bounds the work for larger files.
 //
 // Contract: the caller passes a version number that changes on every text
 // edit. Cursor moves and scrolls do not need a new version. Lines returns the
@@ -25,27 +23,24 @@ const MaxHighlightBytes = 2 << 20
 // with the cache, so callers must not modify them.
 type Highlighter struct {
 	mu      sync.Mutex
-	lexer   chroma.Lexer
+	lexer   *Lexer
 	valid   bool
 	version int
 	lines   int
-	spans   [][]Span
+	scan    scanResult
 	skipped bool
 	wins    []windowEntry // newest first, see LinesWindow
 }
 
 // NewHighlighter returns a Highlighter for lexer. A nil lexer means
-// lexers.Fallback, so the result never highlights anything.
-func NewHighlighter(lexer chroma.Lexer) *Highlighter {
-	if lexer == nil {
-		lexer = lexers.Fallback
-	}
+// plain text.
+func NewHighlighter(lexer *Lexer) *Highlighter {
 	return &Highlighter{lexer: lexer}
 }
 
-// Language returns the chroma lexer name in use, such as "Go" or "fallback".
+// Language returns the lexer name in use, such as "Go" or "fallback".
 func (h *Highlighter) Language() string {
-	return h.lexer.Config().Name
+	return h.lexer.Name()
 }
 
 // Lines returns the spans for each line of text at the given buffer version.
@@ -60,23 +55,13 @@ func (h *Highlighter) Lines(version int, text []string) [][]Span {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.valid && h.version == version && h.lines == len(text) {
-		return h.spans
+		return h.scan.spans
 	}
-	var spans [][]Span
-	h.skipped = size(text) > MaxHighlightBytes
-	if !h.skipped {
-		if s, err := Tokenize(h.lexer, text); err == nil {
-			spans = s
-		}
-	}
-	if spans == nil {
-		spans = plainSpans(text)
-	}
-	h.spans = spans
+	h.scan = h.update(text, false, h.scan)
 	h.version = version
 	h.lines = len(text)
 	h.valid = true
-	return spans
+	return h.scan.spans
 }
 
 // Skipped reports whether the last Lines call skipped lexing because the
@@ -102,7 +87,7 @@ func (h *Highlighter) Invalidate() {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.valid = false
-	h.spans = nil
+	h.scan = scanResult{}
 	h.wins = nil
 }
 
@@ -133,8 +118,8 @@ func (w Window) Line(i int) []Span {
 type windowKey struct{ version, first, lines int }
 
 type windowEntry struct {
-	key windowKey
-	win Window
+	key  windowKey
+	scan scanResult
 }
 
 // LinesWindow returns the spans of text, which are the lines of a buffer from line
@@ -155,27 +140,26 @@ func (h *Highlighter) LinesWindow(version, first int, text []string) Window {
 		if e.key == key {
 			copy(h.wins[1:i+1], h.wins[:i])
 			h.wins[0] = e
-			return e.win
+			return Window{First: first, Spans: e.scan.spans}
 		}
 	}
-	var spans [][]Span
-	h.skipped = size(text) > MaxHighlightBytes
-	if !h.skipped {
-		if s, err := tokenize(h.lexer, text, first > 0); err == nil {
-			spans = s
+	// Only windows with the same origin start in the same scanner state.
+	var prev scanResult
+	for i, e := range h.wins {
+		if e.key.first == first && e.key.version != version {
+			prev = e.scan
+			h.wins = slices.Delete(h.wins, i, i+1)
+			break
 		}
 	}
-	if spans == nil {
-		spans = plainSpans(text)
+	scan := h.update(text, first > 0, prev)
+	if len(h.wins) == windowCacheSize {
+		h.wins = h.wins[:windowCacheSize-1]
 	}
-	win := Window{First: first, Spans: spans}
 	h.wins = append(h.wins, windowEntry{})
 	copy(h.wins[1:], h.wins)
-	h.wins[0] = windowEntry{key: key, win: win}
-	if len(h.wins) > windowCacheSize {
-		h.wins = h.wins[:windowCacheSize]
-	}
-	return win
+	h.wins[0] = windowEntry{key: key, scan: scan}
+	return Window{First: first, Spans: scan.spans}
 }
 
 // Fragment returns the spans of text, which is one line, or a piece of one that is too long

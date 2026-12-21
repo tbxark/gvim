@@ -1,71 +1,25 @@
 package syntax
 
 import (
-	"errors"
 	"slices"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
-	"github.com/alecthomas/chroma/v2"
-	"github.com/alecthomas/chroma/v2/lexers"
+	"ekesti.dev/limn"
 )
 
 func TestClassifyTokenTypes(t *testing.T) {
-	tests := []struct {
-		typ  chroma.TokenType
-		want Kind
-	}{
-		{chroma.Keyword, KindKeyword},
-		{chroma.KeywordDeclaration, KindKeyword},
-		{chroma.KeywordReserved, KindKeyword},
-		{chroma.KeywordType, KindType},
-		{chroma.KeywordConstant, KindConstant},
-		{chroma.LiteralString, KindString},
-		{chroma.LiteralStringDouble, KindString},
-		{chroma.LiteralStringEscape, KindString},
-		{chroma.LiteralStringChar, KindString},
-		{chroma.LiteralNumber, KindNumber},
-		{chroma.LiteralNumberInteger, KindNumber},
-		{chroma.LiteralNumberFloat, KindNumber},
-		{chroma.LiteralNumberHex, KindNumber},
-		{chroma.Comment, KindComment},
-		{chroma.CommentSingle, KindComment},
-		{chroma.CommentMultiline, KindComment},
-		{chroma.CommentHashbang, KindComment},
-		{chroma.CommentPreproc, KindKeyword},
-		{chroma.CommentPreprocFile, KindString},
-		{chroma.NameFunction, KindFunction},
-		{chroma.NameFunctionMagic, KindFunction},
-		{chroma.NameDecorator, KindAttribute},
-		{chroma.NameBuiltin, KindFunction},
-		{chroma.NameBuiltinPseudo, KindBuiltin},
-		{chroma.NameClass, KindType},
-		{chroma.NameException, KindType},
-		{chroma.NameNamespace, KindType},
-		{chroma.NameVariable, KindVariable},
-		{chroma.NameVariableGlobal, KindVariable},
-		{chroma.NameAttribute, KindVariable},
-		{chroma.NameProperty, KindVariable},
-		{chroma.NameConstant, KindConstant},
-		{chroma.NameEntity, KindConstant},
-		{chroma.NameKeyword, KindKeyword},
-		{chroma.NameTag, KindKeyword},
-		{chroma.NameOperator, KindOperator},
-		{chroma.NameOther, KindPlain},
-		{chroma.Name, KindPlain},
-		{chroma.Operator, KindOperator},
-		{chroma.OperatorWord, KindKeyword},
-		{chroma.Punctuation, KindPlain},
-		{chroma.Text, KindPlain},
-		{chroma.TextWhitespace, KindPlain},
-		{chroma.Error, KindPlain},
-		{chroma.GenericHeading, KindKeyword},
-		{chroma.GenericEmph, KindPlain},
-		{chroma.Other, KindPlain},
-	}
-	for _, tt := range tests {
-		if got := Classify(tt.typ); got != tt.want {
-			t.Errorf("Classify(%v) = %v, want %v", tt.typ, got, tt.want)
+	for typ, want := range map[limn.TokenKind]Kind{
+		limn.Plain: KindPlain, limn.Keyword: KindKeyword, limn.Type: KindType,
+		limn.Constant: KindConstant, limn.Number: KindNumber, limn.String: KindString,
+		limn.Escape: KindString, limn.Comment: KindComment, limn.Func: KindFunction,
+		limn.Variable: KindVariable, limn.Property: KindVariable, limn.Operator: KindOperator,
+		limn.Punctuation: KindPlain, limn.Section: KindKeyword, limn.Inserted: KindDiffAdd,
+		limn.Deleted: KindDiffRemove, limn.Error: KindPlain,
+	} {
+		if got := Classify(typ); got != want {
+			t.Errorf("Classify(%v) = %v, want %v", typ, got, want)
 		}
 	}
 }
@@ -137,7 +91,7 @@ func kindsOf(spans []Span) []Kind {
 
 func TestTokenizeGoLine(t *testing.T) {
 	text := []string{`package main`, `// hi`, `func main() { x := "s" }`}
-	spans, err := Tokenize(lexers.Get("go"), text)
+	spans, err := Tokenize(LexerByName("go"), text)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -163,9 +117,34 @@ func TestTokenizeGoLine(t *testing.T) {
 	}
 }
 
+// Each registered grammar must return line-relative byte ranges, including
+// across blank lines and multibyte text. The editor uses them to slice lines.
+func TestLanguageSpansCoverUTF8Lines(t *testing.T) {
+	lines := []string{"/* 中😀", "", "abc */", "x := \"α\" // hi", "", "💻", ""}
+	for _, name := range Languages() {
+		t.Run(name, func(t *testing.T) {
+			spans, err := Tokenize(LexerByName(name), lines)
+			if err != nil {
+				t.Fatal(err)
+			}
+			reconstruct(t, lines, spans)
+			for i, row := range spans {
+				if lines[i] == "" && row != nil {
+					t.Fatalf("empty line %d has spans %v", i, row)
+				}
+				for _, span := range row {
+					if !utf8.ValidString(lines[i][span.Start:span.End]) {
+						t.Fatalf("span %+v splits a rune on line %d", span, i)
+					}
+				}
+			}
+		})
+	}
+}
+
 func TestTokenizeMultiLineComment(t *testing.T) {
 	text := []string{"/* a", "   b */", "int x;"}
-	spans, err := Tokenize(lexers.Get("c"), text)
+	spans, err := Tokenize(LexerByName("c"), text)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,7 +159,7 @@ func TestTokenizeMultiLineComment(t *testing.T) {
 
 func TestTokenizeEmptyAndCRLF(t *testing.T) {
 	text := []string{"", "a = 1\r", "", "b"}
-	spans, err := Tokenize(lexers.Get("python"), text)
+	spans, err := Tokenize(LexerByName("python"), text)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -226,7 +205,7 @@ func TestTokenizeDiffMarksEveryChangedLine(t *testing.T) {
 		"-old b",
 		"+new b",
 	}
-	spans, err := Tokenize(lexers.Get("diff"), text)
+	spans, err := Tokenize(LexerByName("diff"), text)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -257,7 +236,7 @@ func TestDiffWindowInsideAHunkKeepsChangedLines(t *testing.T) {
 		"-old b",
 		"+new b",
 	}
-	spans, err := tokenize(lexers.Get("diff"), text, true)
+	spans, err := tokenize(LexerByName("diff"), text, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -289,7 +268,7 @@ func TestTokenizeDiffBlankContextLineCountsTowardTheHunk(t *testing.T) {
 		"-x",
 		"+y",
 	}
-	spans, err := Tokenize(lexers.Get("diff"), text)
+	spans, err := Tokenize(LexerByName("diff"), text)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -320,7 +299,7 @@ func TestTokenizeTruncatedHunkStopsAtTheNextFile(t *testing.T) {
 		"-old b",
 		"+new b",
 	}
-	spans, err := Tokenize(lexers.Get("diff"), text)
+	spans, err := Tokenize(LexerByName("diff"), text)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -338,7 +317,7 @@ func TestTokenizeTruncatedHunkStopsAtTheNextFile(t *testing.T) {
 
 func TestTokenizeKindsForPython(t *testing.T) {
 	text := []string{"def f(x):", `    return "hi" + 42`}
-	spans, err := Tokenize(lexers.Get("python"), text)
+	spans, err := Tokenize(LexerByName("python"), text)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -353,20 +332,17 @@ func containsKind(kinds []Kind, want Kind) bool {
 	return slices.Contains(kinds, want)
 }
 
-// countingLexer counts Tokenise calls so cache tests can see re-lexing.
-type countingLexer struct {
-	chroma.Lexer
-	calls *int
-}
-
-func (c countingLexer) Tokenise(opts *chroma.TokeniseOptions, text string) (chroma.Iterator, error) {
-	*c.calls++
-	return c.Lexer.Tokenise(opts, text)
+// Count actual scans to verify cache hits, eviction and size guards.
+func countingLexer(calls *int) *Lexer {
+	return &Lexer{name: "counting", grammar: limn.NewGrammar("counting", func(src string, e *limn.Emitter) {
+		*calls++
+		e.Emit(0, len(src), limn.Keyword)
+	})}
 }
 
 func TestHighlighterCacheInvalidation(t *testing.T) {
 	calls := 0
-	h := NewHighlighter(countingLexer{Lexer: lexers.Get("go"), calls: &calls})
+	h := NewHighlighter(countingLexer(&calls))
 	text := []string{"package main", "var x = 1"}
 
 	first := h.Lines(1, text)
@@ -417,67 +393,17 @@ func TestHighlighterLanguage(t *testing.T) {
 	}
 }
 
-// errLexer fails every Tokenise call.
-type errLexer struct{ chroma.Lexer }
-
-func (errLexer) Tokenise(*chroma.TokeniseOptions, string) (chroma.Iterator, error) {
-	return nil, errTest
-}
-
-var errTest = errors.New("lex failed")
-
-func TestHighlighterLexErrorFallsBackToPlain(t *testing.T) {
-	h := NewHighlighter(errLexer{Lexer: lexers.Get("go")})
-	text := []string{"package main", "", "x"}
-	spans := h.Lines(1, text)
-	reconstruct(t, text, spans)
-	if spans[1] != nil {
-		t.Fatalf("empty line should stay nil: %+v", spans[1])
-	}
-	for _, s := range spans[0] {
-		if s.Kind != KindPlain {
-			t.Fatalf("error fallback produced kind %v", s.Kind)
+func TestNumberBoundaries(t *testing.T) {
+	for _, literal := range []string{"0x1F", "1_2_3_4_5_6_7_8_9_10", "0x" + strings.Repeat("a", 128)} {
+		line := "var n = " + literal + " // tail"
+		spans, err := Tokenize(LexerByName("go"), []string{line})
+		if err != nil {
+			t.Fatal(err)
 		}
-	}
-}
-
-func TestNumbersFixupKeepsTheTextAfterABlank(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name string
-		toks []chroma.Token
-	}{
-		{"blank after the literal", []chroma.Token{{Type: chroma.Text, Value: "0x1F rest"}}},
-		{"token longer than a run", []chroma.Token{{Type: chroma.Text, Value: "0x1F" + strings.Repeat("_", maxNumberRun) + "tail"}}},
-		{"second token holds a blank", []chroma.Token{{Type: chroma.LiteralNumberInteger, Value: "0"}, {Type: chroma.Text, Value: "x1F rest"}}},
-		{"empty token between number parts", []chroma.Token{{Type: chroma.LiteralNumberInteger, Value: "0"}, {Type: chroma.Text, Value: ""}, {Type: chroma.Text, Value: "x1F;"}}},
-		{"more than eight tokens in one run", []chroma.Token{
-			{Type: chroma.LiteralNumberInteger, Value: "1"},
-			{Type: chroma.Text, Value: "_2"},
-			{Type: chroma.Text, Value: "_3"},
-			{Type: chroma.Text, Value: "_4"},
-			{Type: chroma.Text, Value: "_5"},
-			{Type: chroma.Text, Value: "_6"},
-			{Type: chroma.Text, Value: "_7"},
-			{Type: chroma.Text, Value: "_8"},
-			{Type: chroma.Text, Value: "_9"},
-			{Type: chroma.Text, Value: "_10"},
-			{Type: chroma.Punctuation, Value: ";"},
-		}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			var want, got strings.Builder
-			for _, tok := range tt.toks {
-				want.WriteString(tok.Value)
-			}
-			for _, tok := range numbers(goNumber)(tt.toks) {
-				got.WriteString(tok.Value)
-			}
-			if got.String() != want.String() {
-				t.Errorf("text = %q, want %q", got.String(), want.String())
-			}
-		})
+		reconstruct(t, []string{line}, spans)
+		if !slices.Contains(spans[0], Span{Start: 8, End: 8 + len(literal), Kind: KindNumber}) || spans[0][len(spans[0])-1].Kind != KindComment {
+			t.Errorf("wrong number boundary in %q: %v", line, spans[0])
+		}
 	}
 }
 

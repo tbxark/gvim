@@ -70,6 +70,7 @@ func (b *Buffer) Rebase(src Source, res WriteResult, ver uint64, prefixLen int64
 	s.err, s.refusal, s.grew = nil, nil, false
 	s.huge = res.huge
 	b.undo, b.redo, b.open = nil, nil, false
+	b.undoBytes = 0
 	b.saved = b.ver
 	old.pages.retire()
 	old.src.release()

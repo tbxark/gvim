@@ -533,3 +533,18 @@ func TestRemoteWindowSourceReadPastEndIsEOF(t *testing.T) {
 		}
 	}
 }
+
+func TestPlannedSaveKeepsItsFileAccess(t *testing.T) {
+	first, second := &fakeRangeAccess{}, &fakeRangeAccess{}
+	d := NewDocument("remote.txt", "planned")
+	d.SetFileAccess(first)
+	d.Disk = d.DiskState()
+	job := d.PlanSave(d.Path, SaveOptions{})
+	d.SetFileAccess(second)
+	if err := job.Run().Err(); err != nil {
+		t.Fatal(err)
+	}
+	if got := string(first.writtenBytes()); got != "planned" || second.writeCount() != 0 {
+		t.Fatalf("planned destination received %q, new destination received %d writes", got, second.writeCount())
+	}
+}

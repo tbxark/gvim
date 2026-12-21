@@ -54,6 +54,8 @@ type LinesQuery struct {
 // A regular expression is held to MaxRegexWork for each line, except one that is
 // a plain string; a line too long for it fails the whole call with ErrTooCostly.
 // An empty query matches nothing and the range is reported as examined.
+// A large buffer reports the read error from LineChecked instead of matching
+// against an incomplete line.
 func FindLines(b *buffer.Buffer, q LinesQuery) (lines []int, next int, err error) {
 	match, cost, err := lineMatcher(q.Query)
 	if err != nil {
@@ -86,7 +88,10 @@ func FindLines(b *buffer.Buffer, q LinesQuery) (lines []int, next int, err error
 	// so a run of costly lines would otherwise overshoot the budget by far.
 	var work int64
 	for ; i < end; i++ {
-		text := b.Line(i)
+		text, err := b.LineChecked(i)
+		if err != nil {
+			return nil, -1, err
+		}
 		work += cost(text)
 		if i > first && (i%32 == 0 || work >= clockWork) {
 			if !linesClock().Before(deadline) {

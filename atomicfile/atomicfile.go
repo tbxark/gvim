@@ -101,14 +101,19 @@ func writeFileStream(path string, fill func(io.Writer) error, onTemp func(os.Fil
 		return "", err
 	}
 	name := tmp.Name()
+	renamed := false
+	defer func() {
+		if !renamed {
+			_ = os.Remove(name)
+		}
+	}()
 	if note, err = writeTemp(tmp, mode, target, old, fill, onTemp); err != nil {
-		_ = os.Remove(name)
 		return "", err
 	}
 	if err := RenameFn(name, target); err != nil {
-		_ = os.Remove(name)
 		return "", err
 	}
+	renamed = true
 	syncDir(filepath.Dir(target))
 	return note, nil
 }
@@ -163,6 +168,7 @@ func saveTarget(path string) (string, error) {
 // reports its state to onTemp and closes it. The file is closed on every path. note is
 // what could not be kept of old.
 func writeTemp(f *os.File, mode fs.FileMode, path string, old os.FileInfo, fill func(io.Writer) error, onTemp func(os.FileInfo)) (note string, err error) {
+	defer func() { err = errors.Join(err, f.Close()) }()
 	err = fill(f)
 	if err == nil {
 		note = inheritFile(f, path, old)
@@ -178,7 +184,7 @@ func writeTemp(f *os.File, mode fs.FileMode, path string, old os.FileInfo, fill 
 			onTemp(fi)
 		}
 	}
-	return note, errors.Join(err, f.Close())
+	return note, err
 }
 
 // Create writes data to a new file in dir, named by pattern as os.CreateTemp

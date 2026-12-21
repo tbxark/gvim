@@ -203,6 +203,7 @@ func (b *runtimeBuild) wireSettingsDeps() {
 	adapter, _ := deps.Editor.(*uiadapter.Editor)
 	if adapter != nil {
 		adapter.SetContext(cfg.HighlightContextBytes)
+		adapter.BindSyntaxContext()
 		adapter.SetHotExit(b.plan.hotExit)
 	}
 	b.ed.SetShellEnv(b.envProvider.Overlay)

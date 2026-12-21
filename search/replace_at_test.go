@@ -198,3 +198,11 @@ func TestReplaceAtRefusals(t *testing.T) {
 		}
 	})
 }
+
+func TestReplaceAtExactlyAtByteLimit(t *testing.T) {
+	b := buffer.New("a\n" + strings.Repeat("x", maxReplaceBytes-2))
+	got, err := ReplaceAt(b, Query{Text: "a\nx", CaseSensitive: true}, "b", m(0, 0, 1, 1))
+	if err != nil || got != "b" || b.Lines() != 1 || b.LineLen(0) != maxReplaceBytes-2 {
+		t.Fatalf("ReplaceAt = %q, %v, lines %d, length %d", got, err, b.Lines(), b.LineLen(0))
+	}
+}

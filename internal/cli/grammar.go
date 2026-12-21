@@ -14,7 +14,7 @@ type grammarDeps struct {
 	names func() []string
 }
 
-// defaultGrammarDeps returns the dependencies that read the chroma registry.
+// defaultGrammarDeps returns the dependencies that read the limn registry.
 func defaultGrammarDeps() grammarDeps {
 	return grammarDeps{names: syntax.GrammarNames}
 }

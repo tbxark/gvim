@@ -100,6 +100,50 @@ func (b *Buffer) RangeChecked(from, to Pos) (string, error) {
 	return b.Range(from, to), nil
 }
 
+// LineChecked returns the complete line without its newline, clamping i as
+// Line does. A large buffer reports ErrIndexPending for an unfinished line,
+// ErrOverCap above MaxMaterialize, or the source error on a failed read.
+func (b *Buffer) LineChecked(i int) (string, error) {
+	s := b.big
+	if s == nil {
+		return b.Line(i), nil
+	}
+	r := s.ref(s.clampLine(i))
+	if r.isLit {
+		if int64(r.nb) > materializeCap {
+			return "", ErrOverCap
+		}
+		return string(r.lit), nil
+	}
+	if r.base == 0 && s.g.provisional() {
+		return "", ErrIndexPending
+	}
+	// Check the source extent before reading. Building a rune index here
+	// would scan even a multi-gigabyte line just to reject it.
+	start, end, _, err := s.lineRange(r.base)
+	if err != nil {
+		s.fail(err)
+		return "", err
+	}
+	if end-start > materializeCap {
+		return "", ErrOverCap
+	}
+	if end == start {
+		return "", nil
+	}
+	s.stats.lineCalls.Add(1)
+	data, err := s.readSpan(start, end)
+	if err != nil {
+		s.fail(err)
+		return "", err
+	}
+	text := validString(data)
+	if int64(len(text)) > materializeCap {
+		return "", ErrOverCap
+	}
+	return text, nil
+}
+
 // LineBytes returns the UTF-8 length of line i without its newline.
 // Out-of-range indexes are clamped. A large buffer answers from its index
 // without reading the line, so an invalid UTF-8 byte counts as one byte and a

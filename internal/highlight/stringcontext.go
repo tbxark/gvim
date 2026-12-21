@@ -6,9 +6,6 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/alecthomas/chroma/v2"
-	"github.com/alecthomas/chroma/v2/lexers"
-
 	"github.com/tbxark/gvim/buffer"
 	"github.com/tbxark/gvim/syntax"
 )
@@ -37,15 +34,16 @@ const stringMaxBytes = 64 << 10
 // and short enough to lex, within stringMaxBytes (largeStringWindow); any other
 // position is not in a string. The editor calls it on the UI goroutine only.
 type stringCache struct {
-	doc     *document.Document
-	version uint64
+	doc          *document.Document
+	version      document.Version
+	paint        *Cache
+	headDetected bool
 	// gen is the remote window-arrival generation the window was lexed at, or zero
 	// for a local document. A window arrival changes no text version, so it must be
 	// part of the cache key or the spans of unloaded blank lines would be served.
 	gen   uint64
 	lang  string
 	path  string
-	lexer chroma.Lexer
 	hl    *syntax.Highlighter
 	plain bool
 
@@ -59,7 +57,13 @@ type stringCache struct {
 // NewContextPair returns paired StringContext and NonCodeContext hooks backed by
 // one shared window cache so queries on the same version and window reuse one lex.
 func NewContextPair() (document.StringContext, document.NonCodeContext) {
-	c := &stringCache{}
+	return (*Cache)(nil).ContextPair()
+}
+
+// ContextPair shares the current paint spans with quote pairing and indent
+// rules. A query outside a painted region uses a separate bounded window.
+func (paint *Cache) ContextPair() (document.StringContext, document.NonCodeContext) {
+	c := &stringCache{paint: paint}
 	return c.inString, c.nonCode
 }
 
@@ -86,20 +90,22 @@ func stringWindow(n, line int, blank func(int) bool) (start, end int) {
 func (c *stringCache) refresh(doc *document.Document, line int) bool {
 	b := doc.Buffer
 	gen := b.WindowGeneration()
-	if c.doc != doc || c.lang != doc.Language() || c.path != doc.Path {
+	if c.doc != doc || c.version.Gen != doc.Gen() || c.lang != doc.Language() || c.path != doc.Path || !c.headDetected && doc.LineLoaded(0) {
 		c.doc, c.lang, c.path = doc, doc.Language(), doc.Path
-		c.lexer, _ = documentLexer(doc)
-		c.plain = c.lexer == nil || c.lexer == lexers.Fallback || c.lexer.Config().Name == "" || syntax.IsPlain(c.lexer.Config().Name)
+		lexer, head := documentLexer(doc)
+		c.headDetected = head
+		c.version = doc.Version()
+		c.plain = syntax.IsPlain(lexer.Name())
 		c.hl = nil
 		if !c.plain {
-			c.hl = syntax.NewHighlighter(c.lexer)
+			c.hl = syntax.NewHighlighter(lexer)
 		}
 		c.valid = false
 	}
 	if c.plain {
 		return false
 	}
-	if c.valid && c.version == b.Version() && c.gen == gen && line >= c.start && line < c.end {
+	if c.valid && c.version == doc.Version() && c.gen == gen && line >= c.start && line < c.end {
 		return true
 	}
 	var (
@@ -119,7 +125,7 @@ func (c *stringCache) refresh(doc *document.Document, line int) bool {
 	c.lines = lines
 	c.lexed++
 	c.spans = c.hl.Lines(c.lexed, c.lines)
-	c.start, c.end, c.version, c.gen, c.valid = start, start+len(lines), b.Version(), gen, true
+	c.start, c.end, c.version, c.gen, c.valid = start, start+len(lines), doc.Version(), gen, true
 	return true
 }
 
@@ -247,27 +253,55 @@ func lineTooBig(b *buffer.Buffer, line int) bool {
 	return b.LineBytes(line) > maxLexedLineBytes
 }
 
+// contextLine checks the source before reading even one line. A cache
+// miss must never schedule a remote window load or evict another pane.
+func (c *stringCache) contextLine(doc *document.Document, line int) (string, []syntax.Span) {
+	b := doc.Buffer
+	if line < 0 || line >= b.Lines() || !doc.LineLoaded(line) || lineSize(b, line) > maxLexedLineBytes {
+		return "", nil
+	}
+	if spans := c.paint.paintedLine(doc, line); len(spans) > 0 {
+		text := b.Line(line)
+		if len(text) > maxLexedLineBytes {
+			return "", nil
+		}
+		return text, spans
+	}
+	if !c.refresh(doc, line) {
+		return "", nil
+	}
+	i := line - c.start
+	return c.lines[i], c.spans[i]
+}
+
+func (c *Cache) paintedLine(doc *document.Document, line int) []syntax.Span {
+	if c == nil || c.doc != doc || c.docGen != doc.Gen() || c.lang != doc.Language() || c.path != doc.Path || c.plain || !c.headDetected && doc.LineLoaded(0) {
+		return nil
+	}
+	if c.valid && c.lexedV == doc.Version() && line < len(c.spans) {
+		return c.spans[line]
+	}
+	b := doc.Buffer
+	if c.large.buf == b && c.large.version == b.Version() && c.large.gen == b.WindowGeneration() {
+		for _, w := range c.large.wins {
+			// A window cut close to the query might miss an earlier string opener.
+			if !w.gap && line >= w.served && line <= w.last && (w.first == 0 || line-w.first >= stringReach) {
+				return w.spans[line-w.first]
+			}
+		}
+	}
+	return nil
+}
+
 // inString is the editor.StringContext: whether the rune at p is inside a string literal.
 func (c *stringCache) inString(doc *document.Document, p buffer.Pos) bool {
-	if p.Line < 0 || p.Line >= doc.Buffer.Lines() {
-		return false
-	}
-	// A large document is read only from lines that are available and lexable;
-	// for a windowed remote document LineLoaded is the loaded-window check, and a
-	// missing window answers false without reading.
-	if (doc.Large() && !doc.LineLoaded(p.Line)) || lineSize(doc.Buffer, p.Line) > maxLexedLineBytes {
-		return false
-	}
-	if !c.refresh(doc, p.Line) {
-		return false
-	}
-	i := p.Line - c.start
+	text, spans := c.contextLine(doc, p.Line)
 	// Spans hold byte offsets, and p holds a rune column.
-	offset, ok := runeByteOffset(c.lines[i], p.Col)
+	offset, ok := runeByteOffset(text, p.Col)
 	if !ok {
 		return false
 	}
-	for _, s := range c.spans[i] {
+	for _, s := range spans {
 		if s.Start <= offset && offset < s.End {
 			return s.Kind == syntax.KindString
 		}
@@ -294,18 +328,10 @@ func runeByteOffset(s string, col int) (int, bool) {
 // nonCode is the editor.NonCodeContext: for each rune column of the line, whether the
 // character is in a comment or a string. It is nil when the line has none.
 func (c *stringCache) nonCode(doc *document.Document, line int) []bool {
-	if line < 0 || line >= doc.Buffer.Lines() {
+	lineText, spans := c.contextLine(doc, line)
+	if len(spans) == 0 {
 		return nil
 	}
-	if (doc.Large() && !doc.LineLoaded(line)) || lineSize(doc.Buffer, line) > maxLexedLineBytes {
-		return nil
-	}
-	if !c.refresh(doc, line) {
-		return nil
-	}
-	i := line - c.start
-	lineText := c.lines[i]
-	spans := c.spans[i]
 	var mask []bool
 	k := 0 // the first span that may cover offset
 	col := 0

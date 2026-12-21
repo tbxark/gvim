@@ -71,3 +71,29 @@ func TestHasLongLine(t *testing.T) {
 		t.Error("an emptied document has a long line")
 	}
 }
+
+func TestLongLineAfterEditsAndReload(t *testing.T) {
+	t.Parallel()
+	d := NewDocument("", "abc\ndef\nghi")
+	check := func(want bool) {
+		t.Helper()
+		if d.HasLongLine(3) != want {
+			t.Fatalf("HasLongLine(3) for %q, want %v", d.Buffer.Text(), want)
+		}
+	}
+	check(false)
+	d.Buffer.Insert(buffer.Pos{Line: 1}, "é")
+	check(true)
+	d.Buffer.Insert(buffer.Pos{}, "a")
+	d.Buffer.Delete(buffer.Pos{Line: 1}, buffer.Pos{Line: 1, Col: 1})
+	check(true)
+	d.Buffer.Break()
+	d.Buffer.Insert(buffer.Pos{Col: 2}, "\n")
+	check(false)
+	d.Buffer.Undo()
+	check(true)
+	d.SetBuffer(buffer.New("abc"))
+	check(false)
+	d.SetBuffer(buffer.New("abcd"))
+	check(true)
+}

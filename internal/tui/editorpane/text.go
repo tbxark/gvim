@@ -122,12 +122,17 @@ type LayoutMemo interface {
 
 // layoutLine lays out buffer line i. styled also resolves the syntax kinds and
 // the selection per cell, which needs the line's spans, so the hit and caret
-// paths pass false and skip the lexer. A line laid out without attributes is kept
-// for the frame, and for the text of the document when it has a LayoutMemo, because the
-// caret, the rows and the hit map ask for the same lines again and again.
+// paths pass false and skip the lexer. Ordinary lines can reuse immutable
+// geometry across frames and edits. A composed page uses its document memo.
 func (f frame) layoutLine(i int, styled bool) line {
-	if styled || f.isLong(i) {
+	if f.isLong(i) {
 		return f.withSoftBreaks(i, f.layout(i, styled))
+	}
+	if cache := f.lineLayouts(); cache != nil {
+		return f.withSoftBreaks(i, f.cachedLayout(cache, i, styled))
+	}
+	if styled {
+		return f.withSoftBreaks(i, f.layout(i, true))
 	}
 	if ln, ok := f.fx.plain[i]; ok {
 		return ln
@@ -203,34 +208,45 @@ func (f frame) layoutText(i int, text string, off int, long bool, seg *segInfo, 
 	}
 	ln.cutEnd = cut
 	if styled {
-		// The spans of the syntax are byte offsets into the whole line, so a window or a
-		// segment of it has none of those. The document may lex its text from the text around it.
-		var spans []syntax.Span
-		if !f.opts.HideSyntax {
-			if long {
-				spans = f.segmentSpans(i, off, text)
-			} else {
-				spans = f.doc.LineSpans(i)
-			}
-		}
-		kinds := kindsPerRune(text, spans)
-		ln.diffAdd, ln.diffRemove = diffLineKind(kinds)
-		// The helpers below read the window's offset from the frame.
-		f.off, f.cut = off, cut
-		ln.cells = expandCells(raw, kinds, f.selectedIn(i), f.tab)
-		if ln.diffAdd || ln.diffRemove {
-			// The whole diff line is one run, so a long line does not need one
-			// spanless cell per blank to paint its background.
-			ln.tail = f.diffStyle(ln)
-			ln.hasTail = true
-		}
-		f.markOccurrences(i, raw, ln.cells)
-		f.markMatches(i, raw, ln.cells)
-		f.markDiagnostics(i, raw, ln.cells)
-		f.markOverlays(i, raw, &ln)
-		f.decorate(i, raw, kinds, &ln)
-		f.markConceals(i, raw, &ln)
+		return f.styleLine(i, text, ln)
 	}
+	return ln
+}
+
+// styleLine adds frame-local cells without modifying the shared geometry.
+func (f frame) styleLine(i int, text string, ln line) line {
+	raw, off, cut, long := ln.raw, ln.off, ln.cutEnd, ln.long
+	// The spans of the syntax are byte offsets into the whole line, so a window or a
+	// segment of it has none of those. The document may lex its text from the text around it.
+	var spans []syntax.Span
+	if !f.opts.HideSyntax {
+		if long {
+			spans = f.segmentSpans(i, off, text)
+		} else {
+			spans = f.doc.LineSpans(i)
+		}
+	}
+	kinds := kindsPerRune(text, spans)
+	ln.diffAdd, ln.diffRemove = diffLineKind(kinds)
+	// The helpers below read the window's offset from the frame.
+	f.off, f.cut = off, cut
+	var cells []cell
+	if !long {
+		cells = f.cellBuf
+	}
+	ln.cells = expandCellsInto(cells, raw, kinds, f.selectedIn(i), f.tab)
+	if ln.diffAdd || ln.diffRemove {
+		// The whole diff line is one run, so a long line does not need one
+		// spanless cell per blank to paint its background.
+		ln.tail = f.diffStyle(ln)
+		ln.hasTail = true
+	}
+	f.markOccurrences(i, raw, ln.cells)
+	f.markMatches(i, raw, ln.cells)
+	f.markDiagnostics(i, raw, ln.cells)
+	f.markOverlays(i, raw, &ln)
+	f.decorate(i, raw, kinds, &ln)
+	f.markConceals(i, raw, &ln)
 	return ln
 }
 
@@ -360,7 +376,14 @@ func (f frame) selectedIn(i int) func(col int) bool {
 // the blanks up to the next tab stop of tab cells, and a control character
 // becomes its <XX> escape. kinds and sel may be nil.
 func expandCells(raw []rune, kinds []syntax.Kind, sel func(col int) bool, tab int) []cell {
-	out := make([]cell, 0, len(raw))
+	return expandCellsInto(nil, raw, kinds, sel, tab)
+}
+
+func expandCellsInto(scratch []cell, raw []rune, kinds []syntax.Kind, sel func(col int) bool, tab int) []cell {
+	out := scratch[:0]
+	if cap(out) < len(raw) {
+		out = make([]cell, 0, len(raw)+1) // leave room for a line-end mark
+	}
 	col := 0
 	for j, r := range raw {
 		k := syntax.KindPlain
@@ -406,7 +429,12 @@ func cellAdvance(col int, r rune, tab int) int {
 		return tab - col%tab
 	case controlRune(r):
 		return controlWidth
-	case r < 0x7f: // printable ASCII, the common case, with no string to build
+	}
+	return runeWidth(r)
+}
+
+func runeWidth(r rune) int {
+	if r >= ' ' && r < 0x7f {
 		return 1
 	}
 	return ansi.StringWidth(string(r))
@@ -430,7 +458,7 @@ func controlEscape(r rune) string {
 // isZeroWidth reports whether r takes no cell of its own, such as a combining
 // mark. It attaches to the cell before it.
 func isZeroWidth(r rune) bool {
-	return ansi.StringWidth(string(r)) == 0
+	return runeWidth(r) == 0
 }
 
 // expandedIndex maps rune index col of raw to its index in the expanded runes.
@@ -576,7 +604,7 @@ func (f frame) rowAt(row int) displayRow {
 			if i == f.top {
 				anchor = f.topRow
 			}
-			rows := f.lineRows(i, false, anchor, k+1)
+			rows := f.lineRows(nil, i, false, anchor, k+1)
 			if k < len(rows) {
 				return displayOf(i, rows[k], true)
 			}

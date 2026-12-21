@@ -99,3 +99,30 @@ func TestTempPrefixIsWhatAWriteCreates(t *testing.T) {
 		t.Fatalf("temporary name %q (%d bytes) does not start with %q", temp, len(temp), TempPrefix(name))
 	}
 }
+
+func TestWriteFileStreamCleansUpOnPanic(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "target")
+	if err := os.WriteFile(path, []byte("before"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	func() {
+		defer func() {
+			if p := recover(); p != "interrupted" {
+				t.Fatalf("panic = %v", p)
+			}
+		}()
+		_, _ = WriteFileStream(path, func(w io.Writer) error {
+			if _, err := io.WriteString(w, "partial"); err != nil {
+				t.Fatal(err)
+			}
+			panic("interrupted")
+		}, nil)
+	}()
+	if got, err := os.ReadFile(path); err != nil || string(got) != "before" {
+		t.Fatalf("target = %q, %v", got, err)
+	}
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 1 {
+		t.Fatalf("leftover files = %v, %v", entries, err)
+	}
+}

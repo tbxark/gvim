@@ -77,3 +77,21 @@ func TestSnapshotIndexCompleteAndHugeLine(t *testing.T) {
 		t.Error("a snapshot taken after the index was complete reports incomplete")
 	}
 }
+
+func TestHugeLineSpanningIndexScans(t *testing.T) {
+	b, _ := openTiny(t, []byte("head\n"+strings.Repeat("a", tMaxLine+1)+"\nend"), 0)
+	for !b.Index(0).Complete {
+		sc := b.BeginIndexScan()
+		batch, err := sc.Next(t.Context(), tChunk)
+		sc.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		b.ApplyIndex(batch)
+	}
+	s := b.Snapshot()
+	defer s.Release()
+	if !b.Index(0).HugeLine || !s.HugeLine() {
+		t.Fatalf("huge line lost across scans, index %+v, snapshot %v", b.Index(0), s.HugeLine())
+	}
+}

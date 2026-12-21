@@ -269,33 +269,43 @@ func (d *Document) MemoValue(key any, compute func() any) any {
 	return v
 }
 
-// HasLongLine reports whether any line of the document has more than limit runes. A large
-// document answers false: its lines are read through windows already. The answer is kept
-// until the text changes, so the pane may ask on every frame.
+// HasLongLine reports whether any line exceeds limit runes. Disk-backed
+// documents already read their lines through windows.
 func (d *Document) HasLongLine(limit int) bool {
 	if d.large != nil {
 		return false
 	}
-	m := &d.longMemo
-	key := changesKey{Gen: d.Gen(), Ver: d.Buffer.Version()}
-	if !m.Ok || m.Key != key || m.Limit != limit {
-		m.Has = false
-		for i := range d.Buffer.Lines() {
-			if d.Buffer.LineLen(i) > limit {
-				m.Has = true
-				break
-			}
+	b, m := d.Buffer, &d.longMemo
+	gen, serial := d.Gen(), b.EditSerial()
+	lo, hi := 0, b.Lines()-1
+	if m.gen == gen && m.limit == limit {
+		if serial == m.serial {
+			return m.line >= 0
 		}
-		m.Key, m.Limit, m.Ok = key, limit, true
+		// An existing long line is sufficient even if other lines changed.
+		if m.line >= 0 && m.line < b.Lines() && b.LineLen(m.line) > limit {
+			m.serial = serial
+			return true
+		}
+		// If all lines were short, only edited lines can now exceed the
+		// limit. A line count change or an expired journal needs a full scan.
+		if first, last, ok := b.EditedSince(m.serial); ok && m.line < 0 {
+			lo, hi = first, last
+		}
 	}
-	return m.Has
+	*m = longMemo{gen: gen, serial: serial, limit: limit, line: -1}
+	for i := lo; i <= hi; i++ {
+		if b.LineLen(i) > limit {
+			m.line = i
+			return true
+		}
+	}
+	return false
 }
 
-// longMemo is the answer of HasLongLine for the text of version key.
 type longMemo struct {
-	Ok, Has bool
-	Key     changesKey
-	Limit   int
+	gen, serial uint64
+	limit, line int // line is -1 when every line fits
 }
 
 // memoValues is how many values MemoValue keeps for one text before evicting one entry at a time.

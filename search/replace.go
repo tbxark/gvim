@@ -85,12 +85,12 @@ func ReplaceAt(b *buffer.Buffer, q Query, repl string, m Match) (string, error) 
 	if last-first >= maxReplaceBytes {
 		return "", ErrMatchTooLarge
 	}
-	size := 0
+	size := last - first // newlines between the lines
 	for i := first; i <= last; i++ {
 		if b.LineCut(i) {
 			return "", buffer.ErrLineTooLong
 		}
-		if size += b.LineBytes(i) + 1; size > maxReplaceBytes {
+		if size += b.LineBytes(i); size > maxReplaceBytes {
 			return "", ErrMatchTooLarge
 		}
 	}
@@ -100,7 +100,14 @@ func ReplaceAt(b *buffer.Buffer, q Query, repl string, m Match) (string, error) 
 		if i > first {
 			sb.WriteByte('\n')
 		}
-		sb.WriteString(b.Line(i))
+		line, err := b.LineChecked(i)
+		if err != nil {
+			return "", err
+		}
+		if len(line) > maxReplaceBytes-sb.Len() {
+			return "", ErrMatchTooLarge
+		}
+		sb.WriteString(line)
 	}
 	d := newWindow(first, sb.String())
 	r := result{doc: d, re: re}

@@ -67,7 +67,7 @@ type hunkGroup struct {
 	newEnd    int
 }
 
-// lexSide runs Chroma once over lines for pathName so multi-line constructs
+// lexSide runs limn once over lines for pathName so multi-line constructs
 // (block comments, raw strings) highlight accurately on both diff sides.
 func lexSide(pathName string, lines []string) [][]syntax.Span {
 	if len(lines) == 0 {

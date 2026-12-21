@@ -3,6 +3,7 @@ package editor
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/tbxark/gvim/buffer"
 	"github.com/tbxark/gvim/document"
@@ -173,5 +174,56 @@ func TestSavedStatusAfterACleanWrite(t *testing.T) {
 	}
 	if got := e.Status(); got != "Saved" {
 		t.Errorf("status = %q, want Saved", got)
+	}
+}
+
+func TestUndoWhileSavingTracksTheWrittenVersion(t *testing.T) {
+	for _, mode := range []string{"memory", "large"} {
+		t.Run(mode, func(t *testing.T) {
+			var e *Editor
+			if mode == "large" {
+				e, _ = openIndexed(t, largeOptions(), lineText(150))
+			} else {
+				e, _ = openFixture(t, Options{}, "abc\n")
+			}
+			d := e.Active()
+			before := d.Buffer.Text()
+			d.Buffer.Insert(buffer.Pos{}, "x")
+			plan, err := e.PlanSave()
+			if err != nil {
+				t.Fatal(err)
+			}
+			results := plan.Run()
+			if _, ok := d.Buffer.Undo(); !ok || d.Buffer.Text() != before {
+				t.Fatal("undo did not restore the original text")
+			}
+			if err := e.ApplySavePlan(plan, results); err != nil {
+				t.Fatal(err)
+			}
+			if readFile(t, d.Path) != "x"+before || !d.Modified() || e.Status() == "Saved" {
+				t.Errorf("disk and buffer differ, modified %v, status %q", d.Modified(), e.Status())
+			}
+			if _, ok := d.Buffer.Redo(); !ok || d.Modified() || d.Buffer.Text() != readFile(t, d.Path) {
+				t.Errorf("redo should return to the saved version, modified %v", d.Modified())
+			}
+		})
+	}
+}
+
+func TestTypingDuringSaveCanUndoToWrittenText(t *testing.T) {
+	e, path := openFixture(t, Options{}, "abc\n")
+	d := e.Active()
+	d.Buffer.SetClock(func() time.Time { return time.Unix(100, 0) })
+	at := d.Buffer.Insert(buffer.Pos{}, "x")
+	plan, err := e.PlanSave()
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.Buffer.Insert(at, "y")
+	if err := e.ApplySavePlan(plan, plan.Run()); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := d.Buffer.Undo(); !ok || d.Buffer.Text() != readFile(t, path) || d.Modified() {
+		t.Fatalf("undo = %q, modified %v, want written text %q", d.Buffer.Text(), d.Modified(), readFile(t, path))
 	}
 }

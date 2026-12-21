@@ -93,7 +93,7 @@ func (b *Buffer) record(kind opKind, from Pos, text string) {
 		g.cost += cost
 		g.after = next
 		b.ver = next
-		b.trimHistory()
+		b.trimHistory(cost)
 		return
 	}
 	g := &group{before: b.ver, after: next, bucket: bucket, cost: cost}
@@ -101,7 +101,7 @@ func (b *Buffer) record(kind opKind, from Pos, text string) {
 	b.undo = append(b.undo, g)
 	b.open = true
 	b.ver = next
-	b.trimHistory()
+	b.trimHistory(cost)
 }
 
 // mergeable reports whether next continues prev as one run of typing or
@@ -190,10 +190,11 @@ func (b *Buffer) recordBig(kind opKind, from, end Pos, text string, big bool, ns
 	bucket := bucketOf(b.now())
 	if n := len(b.undo); n > 0 && b.open && b.undo[n-1].bucket == bucket {
 		g := b.undo[n-1]
+		prior := g.cost
 		g.noteEdit(o, ns, cost)
 		g.after = next
 		b.ver = next
-		b.trimHistory()
+		b.trimHistory(g.cost - prior)
 		return
 	}
 	g := &group{before: b.ver, after: next, bucket: bucket, sb: old}
@@ -201,15 +202,12 @@ func (b *Buffer) recordBig(kind opKind, from, end Pos, text string, big bool, ns
 	b.undo = append(b.undo, g)
 	b.open = true
 	b.ver = next
-	b.trimHistory()
+	b.trimHistory(g.cost)
 }
 
 // historyBytes is the estimated memory the undo and redo stacks keep alive.
 func (b *Buffer) historyBytes() int64 {
-	var n int64
-	for _, g := range b.undo {
-		n += g.cost
-	}
+	n := b.undoBytes
 	for _, g := range b.redo {
 		n += g.cost
 	}
@@ -220,12 +218,16 @@ func (b *Buffer) historyBytes() int64 {
 // or byte cap: the large buffer's options, and MaxHistoryGroups and
 // DefaultMaxHistoryBytes for a memory buffer. The newest group always stays, so
 // the last edit can be undone however large it was.
-func (b *Buffer) trimHistory() {
+func (b *Buffer) trimHistory(added int64) {
+	// A new edit has cleared redo. Charge just the growth of the newest
+	// group so a keystroke never needs to walk the entire undo stack.
+	b.undoBytes += added
 	maxGroups, maxBytes := MaxHistoryGroups, int64(DefaultMaxHistoryBytes)
 	if s := b.big; s != nil {
 		maxGroups, maxBytes = s.maxGroups, s.maxHistory
 	}
-	for len(b.undo) > 1 && (len(b.undo) > maxGroups || b.historyBytes() > maxBytes) {
+	for len(b.undo) > 1 && (len(b.undo) > maxGroups || b.undoBytes > maxBytes) {
+		b.undoBytes -= b.undo[0].cost
 		b.undo[0] = nil
 		b.undo = b.undo[1:]
 	}
@@ -290,7 +292,7 @@ func (b *Buffer) Group(fn func()) {
 		}
 		g.after = b.ver
 		b.undo = append(b.undo, g)
-		b.trimHistory()
+		b.trimHistory(g.cost)
 	}()
 	fn()
 	completed = true
@@ -316,7 +318,9 @@ func (b *Buffer) Undo() (Pos, bool) {
 		return Pos{}, false
 	}
 	g := b.undo[n-1]
+	b.undo[n-1] = nil
 	b.undo = b.undo[:n-1]
+	b.undoBytes -= g.cost
 
 	var seen []Change
 	if b.big != nil {
@@ -355,6 +359,7 @@ func (b *Buffer) Redo() (Pos, bool) {
 		return Pos{}, false
 	}
 	g := b.redo[n-1]
+	b.redo[n-1] = nil
 	b.redo = b.redo[:n-1]
 
 	var at Pos
@@ -380,6 +385,7 @@ func (b *Buffer) Redo() (Pos, bool) {
 		}
 	}
 	b.undo = append(b.undo, g)
+	b.undoBytes += g.cost
 	b.ver = g.after
 	b.open = false
 	b.notifyStep(seen)

@@ -5,8 +5,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/alecthomas/chroma/v2"
 )
 
 // Whatever the text, the spans of a markdown document cover every line once, in order. The text
@@ -61,23 +59,6 @@ func TestFixupsNeverBreakTheSpans(t *testing.T) {
 				reconstruct(t, lines, spans)
 				if t.Failed() {
 					t.Fatalf("text %q", sb.String())
-				}
-				// The tokens of the fixups join to the text the lexer read.
-				it, err := lexer.Tokenise(nil, joinLines(lines))
-				if err != nil {
-					t.Fatal(err)
-				}
-				raw := it.Tokens()
-				var before strings.Builder
-				for _, tok := range raw {
-					before.WriteString(tok.Value)
-				}
-				var after strings.Builder
-				for _, tok := range fixedTokens(lexer, chroma.Literator(raw...)).Tokens() {
-					after.WriteString(tok.Value)
-				}
-				if before.String() != after.String() {
-					t.Fatalf("the fixups changed the text of %q into %q", before.String(), after.String())
 				}
 			}
 		})
@@ -165,27 +146,5 @@ func TestMarkdownInlineMarkersAndFenceIndentRegressions(t *testing.T) {
 	fences := MarkdownFences([]string{"    ```go", "```go", "    ```", "```"})
 	if fences[0].Kind != FenceNone || fences[1].Kind != FenceOpen || fences[2].Kind != FenceBody || fences[3].Kind != FenceClose {
 		t.Fatalf("fence classification with 4-space indent = %+v", fences)
-	}
-	// Multi-token YAML flow collection keeps quote state across tokens and resets at newline.
-	reg, last, _ := flowRegion([]chroma.Token{
-		{Type: chroma.Punctuation, Value: "{"},
-		{Type: chroma.NameTag, Value: "a"},
-		{Type: chroma.Punctuation, Value: ": "},
-		{Type: chroma.LiteralStringDouble, Value: `"x`},
-		{Type: chroma.LiteralStringDouble, Value: `}`},
-		{Type: chroma.LiteralStringDouble, Value: `y"`},
-		{Type: chroma.Punctuation, Value: "}"},
-	})
-	if reg != `{a: "x}y"}` || last != 6 {
-		t.Fatalf("flowRegion cross-token = %q, last=%d", reg, last)
-	}
-	regNL, lastNL, _ := flowRegion([]chroma.Token{
-		{Type: chroma.Punctuation, Value: "{"},
-		{Type: chroma.LiteralStringDouble, Value: `"unclosed`},
-		{Type: chroma.TextWhitespace, Value: "\n"},
-		{Type: chroma.Punctuation, Value: "}"},
-	})
-	if regNL != "{\"unclosed\n}" || lastNL != 3 {
-		t.Fatalf("flowRegion newline reset = %q, last=%d", regNL, lastNL)
 	}
 }

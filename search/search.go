@@ -52,18 +52,17 @@ type Match struct {
 // the previous match ended. An empty query returns no matches
 // and no error. A regex that does not compile returns an error.
 func Find(b *buffer.Buffer, q Query) ([]Match, error) {
-	r, err := run(b, q)
+	if b.Large() {
+		return nil, ErrLargeBuffer
+	}
+	if q.Text == "" {
+		return nil, nil
+	}
+	cq, err := CompileQuery(q)
 	if err != nil {
 		return nil, err
 	}
-	if len(r.hits) == 0 {
-		return nil, nil
-	}
-	out := make([]Match, len(r.hits))
-	for i, h := range r.hits {
-		out[i] = h.Match
-	}
-	return out, nil
+	return cq.FindString(b.Text()), nil
 }
 
 // CompiledQuery prepares a Query once for repeated concurrent FindString calls
@@ -168,12 +167,10 @@ func (cq *CompiledQuery) FindStringLimit(text string, limit int) []Match {
 	return out
 }
 
-// hit is a match together with what replacement needs: its byte offsets in
-// the document text and the submatch offsets of the same search.
+// hit holds a match and the capture offsets in the original document.
 type hit struct {
 	Match
-	start, end int
-	groups     []int
+	groups []int
 }
 
 // result is one search run: the document snapshot it was run on, the compiled
@@ -185,7 +182,7 @@ type result struct {
 }
 
 // run searches b for q. It returns an empty result for an empty query. A large
-// buffer is refused before any text is read, because newDocument would read
+// buffer is refused before any text is read, because Text would read
 // every line of it.
 func run(b *buffer.Buffer, q Query) (result, error) {
 	if b.Large() {
@@ -198,7 +195,7 @@ func run(b *buffer.Buffer, q Query) (result, error) {
 	if err != nil {
 		return result{}, err
 	}
-	d := newDocument(b)
+	d := document{text: b.Text()}
 	return result{doc: d, re: re, hits: d.hits(re, q)}, nil
 }
 
@@ -281,36 +278,36 @@ func compileQuery(q Query) (*regexp.Regexp, error) {
 	return re, nil
 }
 
-// document is the buffer text as one string, with the byte offset where each
-// line starts, so byte offsets from regexp convert to buffer positions. first is
-// the buffer line number of the first line of text: 0 for a whole buffer, more
-// for a window of it (see newWindow).
+// document is the complete buffer or a window starting at line first.
 type document struct {
 	text  string
-	first int // the document line of the text's first line
+	first int
 }
 
-func newDocument(b *buffer.Buffer) document {
-	lines := b.Lines()
-	size := max(lines-1, 0)
-	if b.NonASCII() {
-		for i := range lines {
-			size += b.LineBytes(i)
+// visit streams matches in order until yield stops, returning the rune count
+// for ScanStats. limit bounds regex candidates when no filtering is needed.
+// Literal searches can stop immediately without collecting a window of hits.
+func (d document) visit(re *regexp.Regexp, q Query, limit int, yield func(Match) bool) int64 {
+	cur := newOffsetPos(d.text, buffer.Pos{Line: d.first})
+	emit := func(start, end int) bool {
+		return yield(Match{Start: cur.pos(start), End: cur.pos(end)})
+	}
+	if !q.Regex {
+		newLiteralSearch(q).each(d.text, emit)
+		return cur.counted
+	}
+	if q.WholeWord {
+		limit = -1
+	}
+	for _, loc := range re.FindAllStringIndex(d.text, limit) {
+		if q.WholeWord && !isWholeWord(d.text, loc[0], loc[1]) {
+			continue
 		}
-	} else {
-		for i := range lines {
-			size += b.LineLen(i)
+		if !emit(loc[0], loc[1]) {
+			break
 		}
 	}
-	var sb strings.Builder
-	sb.Grow(size)
-	for i := range lines {
-		if i > 0 {
-			sb.WriteByte('\n')
-		}
-		sb.WriteString(b.Line(i))
-	}
-	return document{text: sb.String()}
+	return cur.counted
 }
 
 // hits returns the matches of q in d, in order, with their positions and offsets.
@@ -324,8 +321,6 @@ func (d document) hits(re *regexp.Regexp, q Query) []hit {
 	for i, loc := range locs {
 		out[i] = hit{
 			Start: cur.pos(loc[0]), End: cur.pos(loc[1]),
-			start:  loc[0],
-			end:    loc[1],
 			groups: loc,
 		}
 	}
@@ -360,8 +355,8 @@ func (d document) locate(re *regexp.Regexp, q Query) [][]int {
 		return nil
 	}
 	out := make([][]int, len(offs))
-	for i, o := range offs {
-		out[i] = []int{o[0], o[1]}
+	for i := range offs {
+		out[i] = offs[i][:]
 	}
 	return out
 }
@@ -425,15 +420,10 @@ func (r result) expandPrepared(h hit, q Query, prepared string) string {
 	if !q.Regex {
 		return prepared
 	}
-	groups := make([]int, len(h.groups))
-	for i, g := range h.groups {
-		if g < 0 {
-			groups[i] = -1
-			continue
-		}
-		groups[i] = g - h.start
+	if !strings.Contains(prepared, "$") {
+		return prepared
 	}
-	return string(r.re.ExpandString(nil, prepared, r.doc.text[h.start:h.end], groups))
+	return string(r.re.ExpandString(nil, prepared, r.doc.text, h.groups))
 }
 
 // interpretEscapes turns \n, \t, \r and \\ in a replacement template into the

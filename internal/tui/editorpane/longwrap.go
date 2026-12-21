@@ -190,13 +190,17 @@ func (r rowDesc) cont() bool { return !r.first }
 // lineRows returns the display rows of line i, at most limit of them. The first one is the row
 // that anchor names: for a line that is not tall, anchor is the number of rows to skip, for a
 // tall one the rune column of a row, which may be any column of it. styled is as in layoutLine.
-func (f frame) lineRows(i int, styled bool, anchor, limit int) []rowDesc {
+func (f frame) lineRows(scratch []rowDesc, i int, styled bool, anchor, limit int) []rowDesc {
 	if f.isTall(i) {
 		return f.tallRows(i, styled, anchor, limit)
 	}
 	ln := f.layoutLine(i, styled)
-	var out []rowDesc
-	for k := min(max(anchor, 0), len(ln.spans)-1); k < len(ln.spans) && len(out) < limit; k++ {
+	first := min(max(anchor, 0), len(ln.spans)-1)
+	out := scratch[:0]
+	if n := min(len(ln.spans)-first, limit); n > cap(out) {
+		out = make([]rowDesc, 0, n)
+	}
+	for k := first; k < len(ln.spans) && len(out) < limit; k++ {
 		out = append(out, rowDesc{ln: ln, k: k, sp: ln.spans[k], first: k == 0, last: k == len(ln.spans)-1})
 	}
 	return out

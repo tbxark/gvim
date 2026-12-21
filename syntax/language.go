@@ -5,7 +5,7 @@ import "strings"
 // IsPlain reports whether a lexer name stands for "no language".
 func IsPlain(name string) bool {
 	switch strings.ToLower(name) {
-	case "fallback", "plaintext", "text only":
+	case "fallback", "plain", "plaintext", "text only":
 		return true
 	}
 	return false
@@ -15,7 +15,7 @@ func IsPlain(name string) bool {
 // it, in lower case ("go" for main.go), or "" for plain text. It reads the name
 // only.
 func FileLanguage(path string) string {
-	if n := Detect(path, nil).Config().Name; n != "" && !IsPlain(n) {
+	if n := Detect(path, nil).Name(); n != "" && !IsPlain(n) {
 		return strings.ToLower(n)
 	}
 	return ""

@@ -48,7 +48,7 @@ func (p Pane) VisibleRows(w, h, limit int) []RowSpan {
 			base          int
 			haveCur       bool
 		)
-		for _, rd := range f.lineRows(i, false, anchor, min(f.h-y, limit-len(out))) {
+		for _, rd := range f.lineRows(nil, i, false, anchor, min(f.h-y, limit-len(out))) {
 			if f.fill != nil && i == f.top && above+rd.k < f.topRow {
 				continue // a pane with fillers counts the rows of the top block in topRow
 			}

@@ -282,6 +282,9 @@ func TestLargeProvisionalFirstLine(t *testing.T) {
 	if b.Lines() != 1 {
 		t.Fatalf("Lines = %d, want the one provisional line", b.Lines())
 	}
+	if got, err := b.LineChecked(0); !errors.Is(err, buffer.ErrIndexPending) || got != "" {
+		t.Fatalf("provisional checked line = %q, %v", got, err)
+	}
 	want := strings.Repeat("x", tMaxLine)
 	if got := b.Line(0); got != want {
 		t.Fatalf("provisional Line(0) = %q, want %d x", got, tMaxLine)
@@ -1100,5 +1103,21 @@ func TestWordBoundsHugeLine(t *testing.T) {
 		if s != ws || e != we {
 			t.Fatalf("WordBounds(col=%d) = %+v, %+v; want %+v, %+v", probe, s, e, ws, we)
 		}
+	}
+}
+
+func TestLargeLineSliceClampsBeforeAdding(t *testing.T) {
+	b, _ := openTiny(t, []byte("a界c"), 0)
+	const limit = int(^uint(0) >> 1)
+	if got := b.LineSlice(0, 1, limit); got != "界c" {
+		t.Errorf("uncached suffix = %q, want 界c", got)
+	}
+	_ = b.LineLen(0)
+	if got := b.LineSlice(0, 1, limit); got != "界c" {
+		t.Errorf("cached suffix = %q, want 界c", got)
+	}
+	b.Insert(b.End(), "d")
+	if got := b.LineSlice(0, 1, limit); got != "界cd" {
+		t.Errorf("edited suffix = %q, want 界cd", got)
 	}
 }

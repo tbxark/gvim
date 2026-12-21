@@ -18,7 +18,6 @@ import (
 	"github.com/tbxark/gvim/i18n"
 	"github.com/tbxark/gvim/internal/configview"
 	"github.com/tbxark/gvim/internal/filewatch"
-	"github.com/tbxark/gvim/internal/highlight"
 	"github.com/tbxark/gvim/internal/keybindings"
 	"github.com/tbxark/gvim/internal/pluginhost"
 	"github.com/tbxark/gvim/internal/restore"
@@ -302,9 +301,6 @@ func (b *runtimeBuild) openEditor() error {
 	ed.SetFormatters(b.initFormatters)
 	ed.SetLanguageNamer(syntax.CachedFileLanguage())
 	ed.SetLanguageSettings(languageSettings(cfg))
-	stringCtx, nonCodeCtx := highlight.NewContextPair()
-	ed.SetStringContext(stringCtx)
-	ed.SetNonCodeContext(nonCodeCtx)
 	ed.SetEphemeralFilePatterns(cfg.EphemeralFilePatterns)
 	ed.SetRulers(cfg.Rulers)
 	if plan.load {

@@ -123,7 +123,7 @@ A status is backed by a package or file read, a test, or a doc that states the b
    `docs/ui.md`, not Fresh's retained-mode tree. Layout and paint differences are allowed;
    missing interactions are not.
 3. **Pure-Go binary.** `tools/purity_check.sh` and the import rules replace Fresh's Rust/QuickJS
-   architecture. Performance strategies (chroma vs syntect, Myers vs patience diff) may differ.
+   architecture. Performance strategies (limn vs syntect, Myers vs patience diff) may differ.
 4. **Compare presentation.** Two ordinary tabs marked as a pair (`docs/compare.md`) instead of
    one composite-buffer tab; both sides stay editable.
 5. **Overlay keymap contexts.** `prompt`, `searchPrompt`, `popup`, `menu`, `settings` and `dock`

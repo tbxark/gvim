@@ -39,7 +39,7 @@ func (c *Cache) Segment(doc *document.Document, i, col int, text string) []synta
 		return nil
 	}
 	c.useLexer(doc)
-	if c.plain || c.hl.Language() == plainTextLexer {
+	if c.plain {
 		return nil
 	}
 	if !doc.LineLoaded(i) {

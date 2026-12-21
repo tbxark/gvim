@@ -34,17 +34,12 @@ const (
 	// document.
 	maxSpanWindows = 4
 	// windowedBytes is the size of the text from which a document is highlighted
-	// through windows, as a large one is. Lexing a whole text again after each edit
-	// takes about a millisecond per KiB, which a keystroke cannot afford past this.
+	// through windows to bound per-edit work.
 	windowedBytes = 64 << 10
-	// maxLexedLineBytes is the longest line that is lexed. A longer line has no spans: the
-	// lexer allocates a few hundred bytes a character, so a paragraph of a few thousand
-	// characters costs milliseconds and megabytes on every key press while it is typed,
-	// and a line of a megabyte costs seconds. Vim's synmaxcol and VS Code's
+	// maxLexedLineBytes is the longest line that is lexed. A longer line has no spans: a
+	// single long line could otherwise dominate the window budget. Vim's synmaxcol and VS Code's
 	// maxTokenizationLineLength are the same bound.
 	maxLexedLineBytes = 4096
-	// plainTextLexer is the name of the lexer chroma matches to .txt files.
-	plainTextLexer = "plaintext"
 )
 
 // lineSize is the length of line i that the highlighting guards compare with its limits. A large
@@ -79,6 +74,7 @@ type largeSpans struct {
 type spanWindow struct {
 	served, last int
 	first        int
+	gap          bool            // a skipped line breaks contiguous large-file editing context
 	spans        [][]syntax.Span // by line - first
 }
 
@@ -96,6 +92,12 @@ func (c *Cache) Fresh() *Cache {
 // (highlight_context_bytes). A nil cache ignores it.
 func (c *Cache) SetContext(n int) {
 	if c != nil {
+		if c.context() != max(n, 0) {
+			c.large = largeSpans{}
+			if c.hl != nil {
+				c.hl.Invalidate()
+			}
+		}
 		c.contextBytes, c.contextSet = max(n, 0), true
 	}
 }
@@ -119,7 +121,7 @@ func (c *Cache) window(doc *document.Document, i int) []syntax.Span {
 	}
 	c.useLexer(doc)
 	b := doc.Buffer
-	if c.plain || i < 0 || i >= b.Lines() || c.hl.Language() == plainTextLexer {
+	if c.plain || i < 0 || i >= b.Lines() {
 		// The plain text lexer gives plain spans, which are no spans, and reading the
 		// window to find that out is the cost of every edit of a large log.
 		return nil
@@ -172,29 +174,44 @@ func (c *Cache) lexWindow(doc *document.Document, b *buffer.Buffer, ver uint64, 
 	if first == 0 {
 		served = 0
 	}
-	text := make([]string, last-first+1)
-	var noSpans []int
-	for k := range text {
-		if !doc.LineLoaded(first + k) {
-			// Do not read a line whose remote window is not loaded: a read returns the
-			// blank placeholder and records a window miss the paint did not need.
-			noSpans = append(noSpans, k)
-			continue
+	text := c.scanText(doc, first, last+1)
+	spans := c.hl.LinesWindow(int(ver), first, text).Spans
+	return spanWindow{served: served, last: last, first: first, gap: c.input.gap, spans: spans}
+}
+
+// scanInput reuses the UTF-8 strings for the most recent in-memory region.
+// Highlighter takes its own snapshot of the string headers for comparison.
+type scanInput struct {
+	first  int
+	serial uint64
+	gap    bool
+	lines  []string
+}
+
+func (c *Cache) scanText(doc *document.Document, first, end int) []string {
+	b := doc.Buffer
+	in := &c.input
+	lo, hi := first, end
+	if !doc.Large() && in.first == first && len(in.lines) == end-first {
+		if from, to, ok := b.EditedSince(in.serial); ok {
+			lo, hi = max(first, from), min(end, to+1)
 		}
-		if lineSize(b, first+k) > maxLexedLineBytes {
-			// Lexing such a line would cost more than the rest of the window together,
-			// and the pane paints a line past editorpane.LongLineRunes as a window of its
-			// own that wants no spans.
-			noSpans = append(noSpans, k)
-			continue
+	} else {
+		in.lines = make([]string, end-first)
+	}
+	in.first, in.serial = first, b.EditSerial()
+	in.gap = false
+	for i := lo; i < hi; i++ {
+		// Never request a remote load for context. A skipped line is
+		// empty and therefore has no spans in every tokenizer.
+		in.lines[i-first] = ""
+		if doc.LineLoaded(i) && lineSize(b, i) <= maxLexedLineBytes {
+			in.lines[i-first] = b.Line(i)
+		} else if doc.Large() {
+			in.gap = true
 		}
-		text[k] = b.Line(first + k)
 	}
-	spans := slices.Clone(c.hl.LinesWindow(int(ver), first, text).Spans)
-	for _, k := range noSpans {
-		spans[k] = nil
-	}
-	return spanWindow{served: served, last: last, first: first, spans: spans}
+	return in.lines
 }
 
 // contextLines is how many lines above line from hold about bytes bytes, or fewer
@@ -222,6 +239,10 @@ func (c *Cache) Windowed(doc *document.Document) bool {
 	}
 	if c == nil {
 		return false
+	}
+	// Even empty lines count a newline each.
+	if doc.Buffer.Lines() > windowedBytes {
+		return true
 	}
 	if ver := doc.Version(); !c.sizedOK || c.sized != ver {
 		n := 0
