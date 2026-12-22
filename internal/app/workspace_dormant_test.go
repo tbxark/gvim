@@ -50,9 +50,9 @@ func waitDaemonProcessed(t *testing.T, conn net.Conn) {
 	readDaemonUntil(t, conn, daemon.TypePong)
 }
 
-// requestOpen sends one open_file frame and waits until the daemon handled it. The caller
-// then forces a full repaint (sendResize) before checking the painted output: a daemon
-// client receives ANSI diffs, so a reused screen updates only changed cells.
+// requestOpen sends one open_file frame and waits until the daemon read it. The caller
+// then checks the painted output with repaintForText: a daemon client receives ANSI
+// diffs, so a reused screen updates only changed cells.
 func requestOpen(t *testing.T, conn net.Conn, req daemon.OpenFile) {
 	t.Helper()
 	if err := writeDaemonJSON(conn, daemon.TypeOpenFile, req); err != nil {
@@ -61,12 +61,38 @@ func requestOpen(t *testing.T, conn net.Conn, req daemon.OpenFile) {
 	waitDaemonProcessed(t, conn)
 }
 
-// sendResize forces the program to repaint the whole frame for the attached client.
-func sendResize(t *testing.T, conn net.Conn) {
+// repaintForText forces full repaints (a resize) until the output contains want. The
+// pong after an open_file only means the daemon read the frame; the program applies the
+// open asynchronously, so one repaint can show the old state and leave the change to a
+// cell diff that never spells want out.
+func repaintForText(t *testing.T, conn net.Conn, want string) string {
 	t.Helper()
-	if err := writeDaemonJSON(conn, daemon.TypeResize, daemon.Resize{Cols: 100, Rows: 30}); err != nil {
-		t.Fatal(err)
+	var out []byte
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		if err := writeDaemonJSON(conn, daemon.TypeResize, daemon.Resize{Cols: 100, Rows: 30}); err != nil {
+			t.Fatal(err)
+		}
+		round := time.Now().Add(time.Second)
+		for time.Now().Before(round) {
+			_ = conn.SetReadDeadline(time.Now().Add(200 * time.Millisecond))
+			f, err := daemon.ReadFrame(conn)
+			if err != nil {
+				if ne, ok := err.(net.Error); ok && ne.Timeout() {
+					continue
+				}
+				t.Fatalf("read while waiting for %q: %v", want, err)
+			}
+			if f.Type == daemon.TypeOutput {
+				out = append(out, f.Payload...)
+				if strings.Contains(string(out), want) {
+					return string(out)
+				}
+			}
+		}
 	}
+	t.Fatalf("output did not contain %q:\n%s", want, out)
+	return ""
 }
 
 // quitDaemon sends ctrl+q and waits for the daemon to return.
@@ -135,15 +161,13 @@ func TestOpenFileFromAnotherClientCwd(t *testing.T) {
 		Cwd:   clientCwd,
 		Files: []daemon.OpenFileTarget{{Path: "sub/f.txt", Line: 3, Col: 2}},
 	})
-	sendResize(t, conn)
-	out := drainDaemonForText(t, conn, "Ln 3, Col 2")
+	out := repaintForText(t, conn, "Ln 3, Col 2")
 	if !strings.Contains(out, "line1") && !strings.Contains(out, "f.txt") {
 		t.Fatalf("the client's file was not painted:\n%s", out)
 	}
 	// A position-less target is also resolved against the client cwd.
 	requestOpen(t, conn, daemon.OpenFile{Cwd: clientCwd, Files: []daemon.OpenFileTarget{{Path: "plain.txt"}}})
-	sendResize(t, conn)
-	drainDaemonForText(t, conn, "PLAIN-CONTENT")
+	repaintForText(t, conn, "PLAIN-CONTENT")
 	quitDaemon(t, conn, done)
 }
 
@@ -182,8 +206,7 @@ func TestOpenFileDormantOwnerMaterializesAndSwitches(t *testing.T) {
 	}
 	// No requested position: the saved 3:2 is preserved.
 	requestOpen(t, conn, daemon.OpenFile{Files: []daemon.OpenFileTarget{{Path: fileB}}})
-	sendResize(t, conn)
-	out := drainDaemonForText(t, conn, "Ln 3, Col 2")
+	out := repaintForText(t, conn, "Ln 3, Col 2")
 	if !strings.Contains(out, "b1") && !strings.Contains(out, "b.txt") {
 		t.Fatalf("the dormant workspace's file was not painted:\n%s", out)
 	}
@@ -199,8 +222,7 @@ func TestOpenFileDormantOwnerMaterializesAndSwitches(t *testing.T) {
 	// The same request again focuses the existing tab (no duplicate) and honours the
 	// requested position.
 	requestOpen(t, conn, daemon.OpenFile{Files: []daemon.OpenFileTarget{{Path: fileB, Line: 2, Col: 1}}})
-	sendResize(t, conn)
-	drainDaemonForText(t, conn, "Ln 2, Col 1")
+	repaintForText(t, conn, "Ln 2, Col 1")
 	quitDaemon(t, conn, done)
 }
 
@@ -263,8 +285,7 @@ func TestOpenFileDormantStashIsRestored(t *testing.T) {
 	conn := attachDaemonTest(t, name)
 	t.Cleanup(func() { _ = conn.Close() })
 	requestOpen(t, conn, daemon.OpenFile{Files: []daemon.OpenFileTarget{{Path: gone}}})
-	sendResize(t, conn)
-	drainDaemonForText(t, conn, "UNSAVED-STASH-TEXT")
+	repaintForText(t, conn, "UNSAVED-STASH-TEXT")
 	list := daemonWorkspaceCall(t, conn, daemon.TypeWorkspaceList, nil)
 	if list.Active != idB {
 		t.Fatalf("the stashed dormant owner was not activated: %+v", list)
@@ -330,8 +351,7 @@ func TestOpenFileDormantOwnerMaterializeFailureKeepsCurrentState(t *testing.T) {
 	conn := attachDaemonTest(t, name)
 	t.Cleanup(func() { _ = conn.Close() })
 	requestOpen(t, conn, daemon.OpenFile{Files: []daemon.OpenFileTarget{{Path: gone}}})
-	sendResize(t, conn)
-	drainDaemonForText(t, conn, "the file was not opened")
+	repaintForText(t, conn, "the file was not opened")
 	list := daemonWorkspaceCall(t, conn, daemon.TypeWorkspaceList, nil)
 	if list.Active == idB {
 		t.Fatalf("a failed materialization still activated the owner: %+v", list)
