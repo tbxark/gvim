@@ -28,17 +28,17 @@ type DecorStyles struct {
 // placeholder is the text style with the gutter's foreground, in italics.
 func newDecorStyles(d style.Decor, text, gutter grid.Style) DecorStyles {
 	out := DecorStyles{
-		WhitespaceSelected: style.Cell(d.WhitespaceSelected),
-		IndentGuide:        style.Cell(d.IndentGuide),
-		BracketMatch:       style.Cell(d.BracketMatch),
-		BracketPair:        style.Cell(d.BracketPair),
+		WhitespaceSelected: d.WhitespaceSelected,
+		IndentGuide:        d.IndentGuide,
+		BracketMatch:       d.BracketMatch,
+		BracketPair:        d.BracketPair,
 		FoldPlaceholder:    text,
 	}
 	out.FoldPlaceholder.FG = gutter.FG
 	out.FoldPlaceholder.Italic = true
 	for i := range style.RainbowLevels {
-		out.IndentRainbow[i] = style.Cell(d.IndentRainbow[i])
-		out.BracketRainbow[i] = style.Cell(d.BracketRainbow[i])
+		out.IndentRainbow[i] = d.IndentRainbow[i]
+		out.BracketRainbow[i] = d.BracketRainbow[i]
 	}
 	return out
 }

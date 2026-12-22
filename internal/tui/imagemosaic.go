@@ -16,7 +16,6 @@ import (
 	"github.com/tbxark/gvim/document"
 	"github.com/tbxark/gvim/internal/tui/grid"
 	"github.com/tbxark/gvim/internal/tui/split"
-	"github.com/tbxark/gvim/internal/tui/style"
 )
 
 // The half-block picture fallback. When the capability probe found no graphics
@@ -180,7 +179,7 @@ func (m *Model) mosaicPane(p split.Pane, doc Document, info document.ImageInfo) 
 	cellW, cellH := m.img.cellSize()
 	fit := imageFit(area, info.Width, info.Height, cellW, cellH)
 	pg := grid.New(area.w, area.h)
-	fg := style.Cell(m.styles.Editor)
+	fg := m.styles.Editor
 	for y := range pg.Height() {
 		pg.Fill(0, pg.Width(), y, fg)
 	}

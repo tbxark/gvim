@@ -27,10 +27,10 @@ func TestBundledThemesPaintThePopupSelectionAccent(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Load(%q): %v", name, err)
 		}
-		want := Cell(build(th, refPopupSelectionFG, refPopupSelectionBG))
+		want := build(th, refPopupSelectionFG, refPopupSelectionBG)
 		st := New(th)
-		if !samePaint(Cell(st.Accent), want) {
-			t.Errorf("%s: Accent = %+v, want the popup selection %+v", name, Cell(st.Accent), want)
+		if !samePaint(st.Accent, want) {
+			t.Errorf("%s: Accent = %+v, want the popup selection %+v", name, st.Accent, want)
 		}
 		ov := NewOverlay(th)
 		if !samePaint(ov.Selected, want) {
@@ -42,7 +42,7 @@ func TestBundledThemesPaintThePopupSelectionAccent(t *testing.T) {
 			t.Errorf("%s: overlay Focus = %+v, want the bold accent %+v", name, ov.Focus, focused)
 		}
 		// The overlay border takes the accent as its foreground.
-		wantBorder := Cell(build(th, refAccentBG, refPopupBG))
+		wantBorder := build(th, refAccentBG, refPopupBG)
 		if !samePaint(ov.Border, wantBorder) {
 			t.Errorf("%s: overlay Border = %+v, want %+v", name, ov.Border, wantBorder)
 		}
@@ -70,8 +70,8 @@ func TestStandaloneThemePaintsThePopupSelectionAccent(t *testing.T) {
 		t.Fatal(err)
 	}
 	st := New(th)
-	accent := Cell(st.Accent)
-	if accent.BG == nil || !samePaint(Cell(build(th, refPopupSelectionFG, refPopupSelectionBG)), accent) {
+	accent := st.Accent
+	if accent.BG == nil || !samePaint(build(th, refPopupSelectionFG, refPopupSelectionBG), accent) {
 		t.Fatalf("Accent = %+v, want the popup selection colors", accent)
 	}
 }

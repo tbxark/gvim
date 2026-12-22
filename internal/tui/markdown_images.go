@@ -15,7 +15,6 @@ import (
 	"github.com/tbxark/gvim/internal/tui/editorpane"
 	"github.com/tbxark/gvim/internal/tui/grid"
 	"github.com/tbxark/gvim/internal/tui/split"
-	"github.com/tbxark/gvim/internal/tui/style"
 	"github.com/tbxark/gvim/syntax"
 )
 
@@ -257,7 +256,7 @@ func (m *Model) markdownImageExtraRows(pane split.Pane, doc Document, base func(
 	if native && pane.W > 0 {
 		slot = max(0, slices.Index(m.layout().Panes, pane))
 	}
-	bg := style.Cell(m.styles.Editor)
+	bg := m.styles.Editor
 	return func(line, width, gutter, measure int) editorpane.ExtraRows {
 		extras := base(line, width, gutter, measure)
 		picture := state.byLine[line]

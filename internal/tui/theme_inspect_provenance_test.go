@@ -135,28 +135,18 @@ func TestInspectReportsPaintedKeys(t *testing.T) {
 	}
 }
 
-// TestInspectFallsBackToColourMatch checks a cell no surface attributed (the theme
-// editor's swatch cells are ad-hoc styles): the output says the keys were matched
-// by colour instead of claiming provenance.
+// TestInspectFallsBackToColourMatch checks a cell no surface attributed (the colour
+// picker's swatches are ad-hoc styles): the output says the keys were matched by
+// colour instead of claiming provenance.
 func TestInspectFallsBackToColourMatch(t *testing.T) {
 	t.Parallel()
-	m := newThemeTestModel(t, nil)
-	m.Update(palette.RunCommandMsg{Action: "edit_theme"})
+	m, page := editorWithCatalog(t, nil)
+	page.sel = editorRowIndex(t, page, "editor.bg")
+	x, y := pickerChip(t, pickerFromEditor(t, m, page))(0)
+	x++ // the swatch, after the marker cell
 	g := m.paintCaptured()
-	var x, y int
-	found := false
-	for yy := 0; yy < g.Height() && !found; yy++ {
-		for xx := range g.Width() {
-			fg, bg := g.KeysAt(xx, yy)
-			cell := g.At(xx, yy)
-			if fg == 0 && bg == 0 && cell.Style.FG != nil {
-				x, y, found = xx, yy, true
-				break
-			}
-		}
-	}
-	if !found {
-		t.Fatal("no unattributed coloured cell in the theme editor")
+	if fg, bg := g.KeysAt(x, y); fg != 0 || bg != 0 || g.At(x, y).Style.FG == nil {
+		t.Fatalf("swatch (%d, %d) has keys %d/%d and FG %v, want an unattributed coloured cell", x, y, fg, bg, g.At(x, y).Style.FG)
 	}
 	body := inspectText(t, m, x, y)
 	if !strings.Contains(body, "matched by colour") {

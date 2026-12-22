@@ -17,16 +17,16 @@ import (
 // paintWelcome draws the welcome lines of l. The row at index sel is highlighted.
 // The screen covers the editor pane, so the explorer is not touched.
 func paintWelcome(g *grid.Grid, st style.Styles, l frame.Layout, sel int) {
-	base, selected := style.Cell(st.Editor), style.Cell(st.Accent)
-	text, chip, dim := style.Cell(st.Editor), st.Overlay.Idle, style.Cell(st.Gutter)
+	base, selected := st.Editor, st.Accent
+	text, chip, dim := st.Editor, st.Overlay.Idle, st.Gutter
 	for _, r := range l.Welcome {
 		switch r.Role {
 		case frame.WelcomeBlank:
 		case frame.WelcomeTitleRow:
 			titleStyle := text
 			titleStyle.Bold = true
-			if accentFG := style.Cell(st.Accent).BG; accentFG != nil {
-				titleStyle.FG = accentFG
+			if accentFG := st.Accent.BG; accentFG != nil {
+				titleStyle.FG, titleStyle.FGKey = accentFG, st.Accent.BGKey
 			}
 			g.Put(r.X, r.Y, r.X+r.W, r.Text, titleStyle)
 		case frame.WelcomeSubtitle, frame.WelcomeHeadingRow:

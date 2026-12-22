@@ -657,7 +657,7 @@ func (m *Model) imagePane(p split.Pane, doc Document, placement int) (*grid.Grid
 		area := imageRegion{x: 0, y: 0, w: p.W, h: p.H}
 		cellW, cellH := m.img.cellSize()
 		pg := grid.New(area.w, area.h)
-		paintImage(pg, area, info, id, placement, cellW, cellH, style.Cell(m.styles.Editor))
+		paintImage(pg, area, info, id, placement, cellW, cellH, m.styles.Editor)
 		return pg, true
 	}
 	// No graphics support: the half-block fallback draws the picture itself.
@@ -750,7 +750,7 @@ func (m *Model) paintStickyWith(g *grid.Grid, p split.Pane, doc Document, pane e
 	if pane.PageView.On {
 		return
 	}
-	base := style.Cell(m.styles.Sticky)
+	base := m.styles.Sticky
 	base.Italic = true
 	end := p.X + p.W
 	if p.Scrollbar {
@@ -765,8 +765,8 @@ func (m *Model) paintStickyWith(g *grid.Grid, p split.Pane, doc Document, pane e
 	if !pane.HideGutter {
 		gw := editorpane.GutterWidth(displayLines(doc))
 		gut := base
-		if gfg := style.Cell(m.styles.Gutter).FG; gfg != nil {
-			gut.FG = gfg
+		if gfg := m.styles.Gutter.FG; gfg != nil {
+			gut.FG, gut.FGKey = gfg, m.styles.Gutter.FGKey
 		}
 		digitsW := max(gw-3, 1)
 		label := fmt.Sprintf("%*d │ ", digitsW, stickyLine+1)
@@ -835,9 +835,9 @@ func (m *Model) paintStickyWith(g *grid.Grid, p split.Pane, doc Document, pane e
 // the editor background. A theme without the key draws them in the scrollbar track
 // colour.
 func (m *Model) splitCell() grid.Style {
-	cell := style.Cell(m.styles.Scrollbar)
+	cell := m.styles.Scrollbar
 	if c := style.Color(m.theme, "ui", "split_separator_fg"); c != nil {
-		cell.FG = c
+		cell.FG, cell.FGKey = c, style.KeyIDFor("ui", "split_separator_fg")
 	}
 	return cell
 }
@@ -845,7 +845,7 @@ func (m *Model) splitCell() grid.Style {
 // splitHoverCell is the style of a hovered split border.
 func (m *Model) splitHoverCell() grid.Style {
 	cell := m.splitCell()
-	if accent := style.Cell(m.styles.Accent).BG; accent != nil {
+	if accent := m.styles.Accent.BG; accent != nil {
 		cell.FG = accent
 		cell.FGKey = style.KeyIDFor("ui", "accent_bg")
 	}

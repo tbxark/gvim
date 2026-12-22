@@ -6,7 +6,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/tbxark/gvim/internal/tui/frame"
-	"github.com/tbxark/gvim/internal/tui/style"
 	"github.com/tbxark/gvim/theme"
 )
 
@@ -52,7 +51,7 @@ func TestChromeHoverFollowsTheMotion(t *testing.T) {
 	if !m.gripHover {
 		t.Fatalf("the grip at (%d, %d) is not hovered", gripX, l.ExBodyTop)
 	}
-	accent := style.Cell(m.styles.Accent).BG
+	accent := m.styles.Accent.BG
 	if got := m.paint().At(gripX, l.ExBodyTop).Style.FG; got != accent {
 		t.Fatalf("grip ink = %v, want the accent %v", got, accent)
 	}

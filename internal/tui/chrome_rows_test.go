@@ -1,20 +1,19 @@
 package tui
 
 import (
+	"image/color"
 	"strings"
 	"testing"
 
-	"charm.land/lipgloss/v2"
-
+	"github.com/tbxark/gvim/internal/tui/grid"
 	"github.com/tbxark/gvim/internal/tui/menubar"
 	"github.com/tbxark/gvim/internal/tui/prompt"
-	"github.com/tbxark/gvim/internal/tui/style"
 )
 
 // TestMenuBandPaddingRowTakesTheMenuStyle checks the menu band above the classic frame.
 func TestMenuBandPaddingRowTakesTheMenuStyle(t *testing.T) {
 	m := newTestModel(t, newFakeEditor("hello"), newFakeTree(3), 80, 24)
-	m.styles.Menu = lipgloss.NewStyle().Background(lipgloss.Color("#123456"))
+	m.styles.Menu = grid.Style{BG: color.RGBA{R: 0x12, G: 0x34, B: 0x56, A: 0xff}}
 	m.menu = menubar.New(m, m.styles)
 	l := m.layout()
 	if l.MenuTop != 0 || l.MenuBottom != 0 || l.MenuLabelY != 0 || l.StripY != 2 || l.BodyTop != 3 {
@@ -22,7 +21,7 @@ func TestMenuBandPaddingRowTakesTheMenuStyle(t *testing.T) {
 			l.MenuTop, l.MenuBottom, l.MenuLabelY, l.StripY, l.BodyTop)
 	}
 	g := m.paint()
-	want := style.TaggedCell(m.styles.Menu, "ui", "menu_fg", "ui", "menu_bg")
+	want := m.styles.Menu
 	for x := range g.Width() {
 		if got := g.At(x, l.MenuBottom).Style; got.BG != want.BG {
 			t.Fatalf("menu cell (%d, %d) bg %+v, want %+v", x, l.MenuBottom, got.BG, want.BG)

@@ -48,29 +48,28 @@ type Styles struct {
 // foreground.
 func NewStyles(th theme.Theme) Styles {
 	chrome := style.New(th)
-	// Every pane role records the theme keys it is painted from, for the theme
+	// Every chrome role records the theme keys it is painted from, for the theme
 	// inspector's per-cell provenance (the grid records them only in inspect mode).
-	tagged := style.TaggedCell
-	text := tagged(chrome.Editor, "editor", "fg", "editor", "bg")
+	text := chrome.Editor
 	st := Styles{
 		Text:         text,
-		Selection:    tagged(chrome.Selection, "editor", "fg", "editor", "selection_bg"),
-		Gutter:       tagged(chrome.Gutter, "editor", "line_number_fg", "editor", "line_number_bg"),
-		Scrollbar:    tagged(chrome.Scrollbar, "ui", "scrollbar_track_fg", "editor", "bg"),
-		Thumb:        tagged(chrome.ScrollbarThumb, "ui", "scrollbar_thumb_fg", "editor", "bg"),
-		Match:        tagged(chrome.Match, "search", "match_fg", "search", "match_bg"),
-		CurrentMatch: tagged(chrome.CurrentMatch, "search", "current_match_fg", "search", "current_match_bg"),
+		Selection:    chrome.Selection,
+		Gutter:       chrome.Gutter,
+		Scrollbar:    chrome.Scrollbar,
+		Thumb:        chrome.ScrollbarThumb,
+		Match:        chrome.Match,
+		CurrentMatch: chrome.CurrentMatch,
 
-		SecondaryCaret: tagged(chrome.SecondaryCaret, "editor", "fg", "editor", "inactive_cursor"),
-		CurrentLine:    tagged(chrome.CurrentLine, "", "", "editor", "current_line_bg"),
-		Ruler:          tagged(chrome.Ruler, "", "", "editor", "ruler_bg"),
-		Whitespace:     tagged(chrome.Whitespace, "editor", "whitespace_indicator_fg", "editor", "bg"),
-		Occurrence:     tagged(chrome.Occurrence, "", "", "ui", "semantic_highlight_bg"),
-		DiagError:      tagged(chrome.DiagError, "diagnostic", "error_fg", "", ""),
-		DiagWarning:    tagged(chrome.DiagWarning, "diagnostic", "warning_fg", "", ""),
-		DiagInfo:       tagged(chrome.DiagInfo, "diagnostic", "info_fg", "", ""),
-		DiagHint:       tagged(chrome.DiagHint, "diagnostic", "hint_fg", "", ""),
-		Decor:          newDecorStyles(chrome.Decor, text, tagged(chrome.Gutter, "editor", "line_number_fg", "editor", "line_number_bg")),
+		SecondaryCaret: chrome.SecondaryCaret,
+		CurrentLine:    chrome.CurrentLine,
+		Ruler:          chrome.Ruler,
+		Whitespace:     chrome.Whitespace,
+		Occurrence:     chrome.Occurrence,
+		DiagError:      chrome.DiagError,
+		DiagWarning:    chrome.DiagWarning,
+		DiagInfo:       chrome.DiagInfo,
+		DiagHint:       chrome.DiagHint,
+		Decor:          newDecorStyles(chrome.Decor, text, chrome.Gutter),
 		DiffAdd:        style.TaggedStyle(grid.Style{BG: style.Color(th, "editor", "diff_add_bg")}, "", "", "editor", "diff_add_bg"),
 		DiffRemove:     style.TaggedStyle(grid.Style{BG: style.Color(th, "editor", "diff_remove_bg")}, "", "", "editor", "diff_remove_bg"),
 	}

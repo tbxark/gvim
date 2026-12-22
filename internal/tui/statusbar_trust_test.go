@@ -6,7 +6,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/tbxark/gvim/internal/tui/frame"
-	"github.com/tbxark/gvim/internal/tui/style"
 	"github.com/tbxark/gvim/trust"
 )
 
@@ -93,14 +92,14 @@ func TestStatusRowTrustPillPaintsTheWarningRole(t *testing.T) {
 	r := statusTrustRun(t, m)
 	l := m.layout()
 	got := m.paint().At(r.X+1, l.StatusY).Style
-	want := style.Cell(m.styles.DiagWarning).FG
+	want := m.styles.DiagWarning.FG
 	if want != nil && got.FG != want {
 		t.Errorf("restricted pill foreground = %v, want the theme's warning %v", got.FG, want)
 	}
 	if !got.Bold {
 		t.Error("the restricted pill is not bold")
 	}
-	if barBG := style.Cell(m.styles.Status).BG; got.BG != barBG {
+	if barBG := m.styles.Status.BG; got.BG != barBG {
 		t.Errorf("restricted pill background = %v, want the bar fill %v", got.BG, barBG)
 	}
 
@@ -109,7 +108,7 @@ func TestStatusRowTrustPillPaintsTheWarningRole(t *testing.T) {
 	r2 := statusTrustRun(t, m2)
 	l2 := m2.layout()
 	got2 := m2.paint().At(r2.X+1, l2.StatusY).Style
-	if want2 := style.Cell(m2.styles.Status).FG; got2.FG != want2 {
+	if want2 := m2.styles.Status.FG; got2.FG != want2 {
 		t.Errorf("trusted pill foreground = %v, want the bar's %v", got2.FG, want2)
 	}
 }

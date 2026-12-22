@@ -4,7 +4,7 @@ import (
 	"image/color"
 	"testing"
 
-	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/tbxark/gvim/internal/tui/grid"
 	"github.com/tbxark/gvim/theme"
@@ -21,28 +21,28 @@ func loadDark(t *testing.T) theme.Theme {
 
 func TestNewReadsTheDarkThemeColors(t *testing.T) {
 	s := New(loadDark(t))
-	editor := Cell(s.Editor)
+	editor := s.Editor
 	if editor.FG != (color.RGBA{R: 230, G: 237, B: 243, A: 255}) {
 		t.Errorf("editor fg = %v", editor.FG)
 	}
 	if editor.BG != (color.RGBA{R: 13, G: 17, B: 23, A: 255}) {
 		t.Errorf("editor bg = %v", editor.BG)
 	}
-	if sel := Cell(s.Selection).BG; sel != (color.RGBA{R: 23, G: 51, B: 90, A: 255}) {
+	if sel := s.Selection.BG; sel != (color.RGBA{R: 23, G: 51, B: 90, A: 255}) {
 		t.Errorf("selection bg = %v", sel)
 	}
 }
 
 func TestNewReadsTheSearchMatchColors(t *testing.T) {
 	s := New(loadDark(t))
-	match := Cell(s.Match)
+	match := s.Match
 	if want := (color.RGBA{R: 82, G: 65, B: 27, A: 255}); match.BG != want {
 		t.Errorf("match bg = %v, want %v", match.BG, want)
 	}
 	if want := (color.RGBA{R: 230, G: 237, B: 243, A: 255}); match.FG != want || match.Bold {
 		t.Errorf("match = %+v, want fg %v and not bold", match, want)
 	}
-	cur := Cell(s.CurrentMatch)
+	cur := s.CurrentMatch
 	if want := (color.RGBA{R: 227, G: 179, B: 65, A: 255}); cur.BG != want {
 		t.Errorf("current match bg = %v, want %v", cur.BG, want)
 	}
@@ -56,14 +56,14 @@ func TestNewReadsTheSearchMatchColors(t *testing.T) {
 
 func TestAccentComesFromTheTheme(t *testing.T) {
 	t.Parallel()
-	c := Cell(New(loadDark(t)).Accent)
+	c := New(loadDark(t)).Accent
 	if want := color.Color(color.RGBA{R: 47, G: 129, B: 247, A: 255}); c.BG != want {
 		t.Errorf("dark accent bg = %v, want %v", c.BG, want)
 	}
 	if want := color.Color(color.RGBA{R: 13, G: 17, B: 23, A: 255}); c.FG != want {
 		t.Errorf("dark accent fg = %v, want %v", c.FG, want)
 	}
-	if c := Cell(New(theme.Theme{}).Accent); c.FG != nil || c.BG != nil {
+	if c := New(theme.Theme{}).Accent; c.FG != nil || c.BG != nil {
 		t.Errorf("zero theme gave an accent %+v", c)
 	}
 }
@@ -92,12 +92,46 @@ func TestANSINameTableMatchesRatatui(t *testing.T) {
 		"LightYellow": 11, "LightBlue": 12, "LightMagenta": 13, "LightCyan": 14, "White": 15,
 	}
 	for name, idx := range want {
-		if got := ansiNames[name]; got != idx {
+		if got := int(ansiNames[name]); got != idx {
 			t.Errorf("%s = %d, want %d", name, got, idx)
 		}
 	}
 	if len(ansiNames) != len(want) {
 		t.Errorf("table has %d names, want %d", len(ansiNames), len(want))
+	}
+}
+
+// TestANSINameIsABasicColor pins the color type of a named theme value: the
+// inspector compares a painted cell's color with == against the rendered value.
+func TestANSINameIsABasicColor(t *testing.T) {
+	th, err := theme.Parse([]byte(`{"ui": {"status_bar_fg": "Red"}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fg := New(th).Status.FG
+	if fg != ansi.BasicColor(1) {
+		t.Fatalf("Red paints as %#v, want ansi.BasicColor(1)", fg)
+	}
+	value, _ := th.Value("ui", "status_bar_fg")
+	if !MatchesRendered(fg, value) {
+		t.Error("the inspector does not match the painted Red to its theme value")
+	}
+}
+
+// TestBackgroundModifiersMergeWithTheForeground checks that the attributes of both
+// values reach the style.
+func TestBackgroundModifiersMergeWithTheForeground(t *testing.T) {
+	th, err := theme.Parse([]byte(`{
+		"ui": {
+			"tab_inactive_fg": {"color": [1, 2, 3], "modifier": ["bold"]},
+			"tab_inactive_bg": {"color": [9, 9, 9], "modifier": ["reversed"]}
+		}
+	}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st := New(th).Tab; !st.Bold || !st.Reverse {
+		t.Errorf("merged modifiers = %+v, want bold and reverse", st)
 	}
 }
 
@@ -111,7 +145,7 @@ func TestModifiersReachTheStyle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	st := Cell(New(th).Tab)
+	st := New(th).Tab
 	if !st.Bold || !st.Underline || !st.Italic || !st.Faint {
 		t.Errorf("modifiers not applied: %+v", st)
 	}
@@ -123,28 +157,11 @@ func TestModifiersReachTheStyle(t *testing.T) {
 	}
 }
 
-func TestCellLeavesUnsetColorsNil(t *testing.T) {
-	st := Cell(lipgloss.NewStyle())
-	if st.FG != nil || st.BG != nil {
-		t.Errorf("unset style has colors: %+v", st)
-	}
-	if st.Bold || st.Reverse || st.Italic || st.Underline || st.Faint {
-		t.Errorf("unset style has attributes: %+v", st)
-	}
-}
-
-func TestCellReadsSetAttributes(t *testing.T) {
-	st := Cell(lipgloss.NewStyle().Foreground(lipgloss.Color("1")).Reverse(true))
-	if st.FG != lipgloss.Color("1") || !st.Reverse || st.BG != nil {
-		t.Errorf("cell = %+v", st)
-	}
-}
-
 func TestZeroThemeGivesUnstyledRoles(t *testing.T) {
 	s := New(theme.Theme{})
-	for _, st := range []lipgloss.Style{s.Editor, s.Menu, s.Status, s.TabBar} {
-		if c := Cell(st); c.FG != nil || c.BG != nil {
-			t.Errorf("zero theme gave colors %+v", c)
+	for _, st := range []grid.Style{s.Editor, s.Menu, s.Status, s.TabBar} {
+		if st.FG != nil || st.BG != nil {
+			t.Errorf("zero theme gave colors %+v", st)
 		}
 	}
 }
@@ -159,15 +176,15 @@ func TestDisplayRolesReadTheirThemeKeys(t *testing.T) {
 		fg   color.Color
 		bg   color.Color
 	}{
-		{"current line", Cell(s.CurrentLine), nil, rgb(24, 28, 34)},
-		{"ruler", Cell(s.Ruler), nil, rgb(26, 30, 36)},
-		{"secondary caret", Cell(s.SecondaryCaret), rgb(230, 237, 243), rgb(72, 79, 88)},
-		{"whitespace", Cell(s.Whitespace), rgb(72, 79, 88), rgb(13, 17, 23)},
-		{"occurrence", Cell(s.Occurrence), nil, rgb(39, 43, 49)},
-		{"diagnostic error", Cell(s.DiagError), rgb(255, 123, 114), nil},
-		{"diagnostic warning", Cell(s.DiagWarning), rgb(210, 153, 34), nil},
-		{"diagnostic info", Cell(s.DiagInfo), rgb(88, 166, 255), nil},
-		{"diagnostic hint", Cell(s.DiagHint), rgb(110, 118, 129), nil},
+		{"current line", s.CurrentLine, nil, rgb(24, 28, 34)},
+		{"ruler", s.Ruler, nil, rgb(26, 30, 36)},
+		{"secondary caret", s.SecondaryCaret, rgb(230, 237, 243), rgb(72, 79, 88)},
+		{"whitespace", s.Whitespace, rgb(72, 79, 88), rgb(13, 17, 23)},
+		{"occurrence", s.Occurrence, nil, rgb(39, 43, 49)},
+		{"diagnostic error", s.DiagError, rgb(255, 123, 114), nil},
+		{"diagnostic warning", s.DiagWarning, rgb(210, 153, 34), nil},
+		{"diagnostic info", s.DiagInfo, rgb(88, 166, 255), nil},
+		{"diagnostic hint", s.DiagHint, rgb(110, 118, 129), nil},
 	}
 	for _, tc := range cases {
 		if tc.got.FG != tc.fg {
@@ -238,14 +255,14 @@ func TestEveryBundledThemeDefinesTheDisplayKeys(t *testing.T) {
 
 func TestActiveTabReadsItsOwnThemeKeys(t *testing.T) {
 	t.Parallel()
-	c := Cell(New(loadDark(t)).TabActive)
+	c := New(loadDark(t)).TabActive
 	if want := color.Color(rgb(23, 51, 90)); c.BG != want {
 		t.Errorf("active tab bg = %v, want the weak accent tint %v", c.BG, want)
 	}
 	if want := color.Color(rgb(230, 237, 243)); c.FG != want {
 		t.Errorf("active tab fg = %v, want the editor text %v", c.FG, want)
 	}
-	if c := Cell(New(loadDark(t)).Accent); c.BG == Cell(New(loadDark(t)).TabActive).BG {
+	if c := New(loadDark(t)).Accent; c.BG == New(loadDark(t)).TabActive.BG {
 		t.Error("the active tab takes the accent color")
 	}
 }

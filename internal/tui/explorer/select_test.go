@@ -1,12 +1,12 @@
 package explorer
 
 import (
+	"image/color"
 	"path/filepath"
 	"reflect"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
-	"charm.land/lipgloss/v2"
 
 	"github.com/tbxark/gvim/internal/tui/grid"
 	"github.com/tbxark/gvim/internal/tui/style"
@@ -267,13 +267,13 @@ func TestCutDimsRowsUntilPasteOrCopy(t *testing.T) {
 // with the selection background and the rows around it are not.
 func TestPickedRowsUseTheSelectionBackground(t *testing.T) {
 	t.Parallel()
-	selection := lipgloss.NewStyle().Background(lipgloss.Color("#224466"))
+	selection := grid.Style{BG: color.RGBA{R: 0x22, G: 0x44, B: 0x66, A: 0xff}}
 	p := New(opsTree(2), style.Styles{Selection: selection}, nil)
 	p, _ = doAction(t, p, "file_explorer_toggle_select")
 	dst := grid.New(16, 10)
 	p.Draw(dst, testGeometry)
 	// b.txt is body row 2, drawn at y 4, its name at column 4.
-	want := style.Cell(selection).BG
+	want := selection.BG
 	if got := dst.At(3, 4).Style.BG; got == nil || got != want {
 		t.Errorf("picked row background = %v, want %v", got, want)
 	}

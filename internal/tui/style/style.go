@@ -4,16 +4,14 @@
 // missing, or that names the terminal default, leaves that side of the style to
 // the terminal.
 //
-// Components paint with lipgloss styles. Cell converts one of them into grid
-// attributes for the cell surface.
+// Each role is a grid style that records the theme keys its colors come from,
+// for the theme inspector.
 package style
 
 import (
 	"image/color"
-	"strconv"
 	"strings"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/tbxark/gvim/internal/tui/grid"
@@ -24,33 +22,33 @@ import (
 // Styles is the set of chrome roles. Each field's comment names the theme keys
 // it reads, as "section.key" for the foreground and background.
 type Styles struct {
-	Editor         lipgloss.Style // editor.fg on editor.bg
-	Selection      lipgloss.Style // editor.fg on editor.selection_bg
-	Gutter         lipgloss.Style // editor.line_number_fg on editor.line_number_bg
-	Menu           lipgloss.Style // ui.menu_fg on ui.menu_bg
-	Accent         lipgloss.Style // ui.accent_fg on ui.accent_bg, the one accent of the theme
-	TabActive      lipgloss.Style // ui.tab_active_fg on ui.tab_active_bg, the active tab
-	Sticky         lipgloss.Style // editor.fg on a blend of editor.bg and ui.tab_active_bg
-	Overlay        Overlay        // the overlay boxes, from ui.popup and the accent
-	TabBar         lipgloss.Style // ui.tab_separator_bg, the strip behind the tabs
-	Tab            lipgloss.Style // ui.tab_inactive_fg on ui.tab_inactive_bg
-	Explorer       lipgloss.Style // editor.fg on editor.bg, the panel body
-	ExplorerTitle  lipgloss.Style // ui.menu_fg on ui.menu_bg, the panel header
-	Status         lipgloss.Style // ui.status_bar_fg on ui.status_bar_bg
-	Scrollbar      lipgloss.Style // ui.scrollbar_track_fg on editor.bg
-	ScrollbarThumb lipgloss.Style // ui.scrollbar_thumb_fg on editor.bg
-	Match          lipgloss.Style // search.match_bg, the background only
-	CurrentMatch   lipgloss.Style // search.current_match_fg on search.current_match_bg
-	CurrentLine    lipgloss.Style // editor.current_line_bg, the background only
-	SecondaryCaret lipgloss.Style // editor.fg on editor.inactive_cursor
-	Ruler          lipgloss.Style // editor.ruler_bg, the background only
-	Whitespace     lipgloss.Style // editor.whitespace_indicator_fg on editor.bg
-	Occurrence     lipgloss.Style // ui.semantic_highlight_bg, the background only
-	DiagError      lipgloss.Style // diagnostic.error_fg, the foreground only
-	DiagWarning    lipgloss.Style // diagnostic.warning_fg, the foreground only
-	DiagInfo       lipgloss.Style // diagnostic.info_fg, the foreground only
-	DiagHint       lipgloss.Style // diagnostic.hint_fg, the foreground only
-	Decor          Decor          // guides, bracket highlights and selected whitespace marks
+	Editor         grid.Style // editor.fg on editor.bg
+	Selection      grid.Style // editor.fg on editor.selection_bg
+	Gutter         grid.Style // editor.line_number_fg on editor.line_number_bg
+	Menu           grid.Style // ui.menu_fg on ui.menu_bg
+	Accent         grid.Style // ui.accent_fg on ui.accent_bg, the one accent of the theme
+	TabActive      grid.Style // ui.tab_active_fg on ui.tab_active_bg, the active tab
+	Sticky         grid.Style // editor.fg on a blend of editor.bg and ui.tab_active_bg
+	Overlay        Overlay    // the overlay boxes, from ui.popup and the accent
+	TabBar         grid.Style // ui.tab_separator_bg, the strip behind the tabs
+	Tab            grid.Style // ui.tab_inactive_fg on ui.tab_inactive_bg
+	Explorer       grid.Style // editor.fg on editor.bg, the panel body
+	ExplorerTitle  grid.Style // ui.menu_fg on ui.menu_bg, the panel header
+	Status         grid.Style // ui.status_bar_fg on ui.status_bar_bg
+	Scrollbar      grid.Style // ui.scrollbar_track_fg on editor.bg
+	ScrollbarThumb grid.Style // ui.scrollbar_thumb_fg on editor.bg
+	Match          grid.Style // search.match_bg, the background only
+	CurrentMatch   grid.Style // search.current_match_fg on search.current_match_bg
+	CurrentLine    grid.Style // editor.current_line_bg, the background only
+	SecondaryCaret grid.Style // editor.fg on editor.inactive_cursor
+	Ruler          grid.Style // editor.ruler_bg, the background only
+	Whitespace     grid.Style // editor.whitespace_indicator_fg on editor.bg
+	Occurrence     grid.Style // ui.semantic_highlight_bg, the background only
+	DiagError      grid.Style // diagnostic.error_fg, the foreground only
+	DiagWarning    grid.Style // diagnostic.warning_fg, the foreground only
+	DiagInfo       grid.Style // diagnostic.info_fg, the foreground only
+	DiagHint       grid.Style // diagnostic.hint_fg, the foreground only
+	Decor          Decor      // guides, bracket highlights and selected whitespace marks
 }
 
 // Theme keys of the roles that the editor pane and the status bar paint with.
@@ -110,7 +108,7 @@ func New(th theme.Theme) Styles {
 }
 
 // stickyStyle keeps the scope header in the editor palette while separating it from the tab.
-func stickyStyle(th theme.Theme) lipgloss.Style {
+func stickyStyle(th theme.Theme) grid.Style {
 	st := build(th, ref{"editor", "fg"}, ref{"editor", "current_line_bg"})
 	base := Color(th, "editor", "bg")
 	tab := Color(th, "ui", "tab_active_bg")
@@ -119,49 +117,28 @@ func stickyStyle(th theme.Theme) lipgloss.Style {
 	}
 	br, bg, bb, _ := base.RGBA()
 	tr, tg, tb, _ := tab.RGBA()
-	return st.Background(color.RGBA{R: uint8((br*2 + tr) / 3 >> 8), G: uint8((bg*2 + tg) / 3 >> 8), B: uint8((bb*2 + tb) / 3 >> 8), A: 255})
+	// The blend is no single theme key's color, so its background key is unknown.
+	st.BG = color.RGBA{R: uint8((br*2 + tr) / 3 >> 8), G: uint8((bg*2 + tg) / 3 >> 8), B: uint8((bb*2 + tb) / 3 >> 8), A: 255}
+	st.BGKey = 0
+	return st
 }
 
 // build returns a style with the foreground from fg, the background from bg,
 // and the modifiers of both values: a theme value's attributes apply to the
 // text drawn over its color, so an attribute on a *_bg color reaches the cell
-// too.
-func build(th theme.Theme, fg, bg ref) lipgloss.Style {
-	st := lipgloss.NewStyle()
+// too. The style records fg and bg as the theme keys of its colors.
+func build(th theme.Theme, fg, bg ref) grid.Style {
+	st := grid.Style{FGKey: KeyIDFor(fg.section, fg.key), BGKey: KeyIDFor(bg.section, bg.key)}
 	if fg.key != "" {
 		if c, ok := th.Value(fg.section, fg.key); ok {
-			if col := toColor(c); col != nil {
-				st = st.Foreground(col)
-			}
-			st = modifiers(st, c.Modifiers)
+			st.FG = toColor(c)
+			ApplyAttributeNames(&st, c.Modifiers)
 		}
 	}
 	if bg.key != "" {
 		if c, ok := th.Value(bg.section, bg.key); ok {
-			if col := toColor(c); col != nil {
-				st = st.Background(col)
-			}
-			st = modifiers(st, c.Modifiers)
-		}
-	}
-	return st
-}
-
-// modifiers applies the style modifiers a theme value carries. Names that are
-// not known are ignored.
-func modifiers(st lipgloss.Style, names []string) lipgloss.Style {
-	for _, n := range names {
-		switch strings.ToLower(n) {
-		case "bold":
-			st = st.Bold(true)
-		case "italic":
-			st = st.Italic(true)
-		case "underline", "underlined":
-			st = st.Underline(true)
-		case "reverse", "reversed":
-			st = st.Reverse(true)
-		case "dim", "dimmed", "faint":
-			st = st.Faint(true)
+			st.BG = toColor(c)
+			ApplyAttributeNames(&st, c.Modifiers)
 		}
 	}
 	return st
@@ -202,7 +179,7 @@ func toColor(c theme.Color) color.Color {
 		return nil
 	}
 	if i, ok := ansiNames[c.Name]; ok {
-		return lipgloss.Color(strconv.Itoa(i))
+		return i
 	}
 	return nil
 }
@@ -210,7 +187,7 @@ func toColor(c theme.Color) color.Color {
 // ansiNames maps the color names of ratatui, which theme files use, to the
 // sixteen ANSI palette indexes. "Gray" is index 7 and "White" is index 15, as
 // ratatui numbers them.
-var ansiNames = map[string]int{
+var ansiNames = map[string]ansi.BasicColor{
 	"Black":        0,
 	"Red":          1,
 	"Green":        2,
@@ -227,32 +204,6 @@ var ansiNames = map[string]int{
 	"LightMagenta": 13,
 	"LightCyan":    14,
 	"White":        15,
-}
-
-// Cell converts a lipgloss style into the attributes of a grid cell. A color
-// the style does not set becomes nil, which the terminal draws in its default.
-func Cell(st lipgloss.Style) grid.Style {
-	return grid.Style{
-		FG:        definedColor(st.GetForeground()),
-		BG:        definedColor(st.GetBackground()),
-		Bold:      st.GetBold(),
-		Faint:     st.GetFaint(),
-		Italic:    st.GetItalic(),
-		Underline: st.GetUnderline(),
-		Strike:    st.GetStrikethrough(),
-		Reverse:   st.GetReverse(),
-	}
-}
-
-// definedColor maps lipgloss's "no color" value to nil.
-func definedColor(c color.Color) color.Color {
-	if c == nil {
-		return nil
-	}
-	if _, none := c.(lipgloss.NoColor); none {
-		return nil
-	}
-	return c
 }
 
 // Overlay is the grid styles of the overlay boxes: the dialogs, the lists, the
@@ -275,15 +226,15 @@ type Overlay struct {
 // the popup text and fill when both are RGB. Otherwise they are drawn with
 // attributes, so a theme in terminal colors still shows them.
 func NewOverlay(th theme.Theme) Overlay {
-	box := TaggedStyle(Cell(build(th, refPopupText, refPopupBG)), "ui", "popup_text_fg", "ui", "popup_bg")
-	accent := TaggedStyle(Cell(build(th, refAccentFG, refAccentBG)), "ui", "accent_fg", "ui", "accent_bg")
+	box := build(th, refPopupText, refPopupBG)
+	accent := build(th, refAccentFG, refAccentBG)
 	ov := Overlay{
 		Box:      box,
-		Error:    TaggedStyle(Cell(build(th, refDiagError, refPopupBG)), "diagnostic", "error_fg", "ui", "popup_bg"),
-		Border:   TaggedStyle(Cell(build(th, refAccentBG, refPopupBG)), "ui", "accent_bg", "ui", "popup_bg"),
+		Error:    build(th, refDiagError, refPopupBG),
+		Border:   build(th, refAccentBG, refPopupBG),
 		Title:    box,
-		Selected: gridStyleWithKeys(accent, KeyIDFor("ui", "accent_fg"), KeyIDFor("ui", "accent_bg")),
-		Focus:    gridStyleWithKeys(focusAccent(accent), KeyIDFor("ui", "accent_fg"), KeyIDFor("ui", "accent_bg")),
+		Selected: accent,
+		Focus:    focusAccent(accent),
 	}
 	ov.Title.Bold = true
 	fill, okFill := rgbOf(Color(th, "ui", "popup_bg"))
@@ -335,20 +286,19 @@ func (o Overlay) PaintBox(g *grid.Grid, x, y, w, h int, title string) {
 	for row := y; row < y+h; row++ {
 		g.Fill(x, x+w, row, o.Box)
 	}
-	b := lipgloss.RoundedBorder()
 	right, bottom := x+w-1, y+h-1
 	for cx := x + 1; cx < right; cx++ {
-		g.Set(cx, y, b.Top, o.Border)
-		g.Set(cx, bottom, b.Bottom, o.Border)
+		g.Set(cx, y, "─", o.Border)
+		g.Set(cx, bottom, "─", o.Border)
 	}
 	for ry := y + 1; ry < bottom; ry++ {
-		g.Set(x, ry, b.Left, o.Border)
-		g.Set(right, ry, b.Right, o.Border)
+		g.Set(x, ry, "│", o.Border)
+		g.Set(right, ry, "│", o.Border)
 	}
-	g.Set(x, y, b.TopLeft, o.Border)
-	g.Set(right, y, b.TopRight, o.Border)
-	g.Set(x, bottom, b.BottomLeft, o.Border)
-	g.Set(right, bottom, b.BottomRight, o.Border)
+	g.Set(x, y, "╭", o.Border)
+	g.Set(right, y, "╮", o.Border)
+	g.Set(x, bottom, "╰", o.Border)
+	g.Set(right, bottom, "╯", o.Border)
 
 	// The title sits on the plain rule: an untitled menu and a titled card read as the
 	// same frame, without an extra decoration on the top border.

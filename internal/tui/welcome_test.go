@@ -6,9 +6,9 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
-	"charm.land/lipgloss/v2"
 
 	"github.com/tbxark/gvim/internal/tui/frame"
+	"github.com/tbxark/gvim/internal/tui/grid"
 	"github.com/tbxark/gvim/internal/tui/style"
 	"github.com/tbxark/gvim/theme"
 )
@@ -290,7 +290,7 @@ func TestRecentFoldersAreCappedAndNoticeWithoutProjects(t *testing.T) {
 // The welcome screen is drawn with the accent on the selected row.
 func TestWelcomeHighlightUsesTheAccent(t *testing.T) {
 	m, _ := welcomeModel(t, 80, 24)
-	m.styles = style.Styles{Accent: lipgloss.NewStyle().Bold(true)}
+	m.styles = style.Styles{Accent: grid.Style{Bold: true}}
 	press(m, special(tea.KeyDown))
 	row, _ := welcomeRowAt(m, 1)
 	g := m.paint()

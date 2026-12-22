@@ -1,14 +1,14 @@
 package editorpane
 
 import (
+	"image/color"
 	"strings"
 	"testing"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/tbxark/gvim/buffer"
-	"github.com/tbxark/gvim/internal/tui/style"
+	"github.com/tbxark/gvim/internal/tui/grid"
 )
 
 // virtualDoc is a document whose caret may sit past the end of its line.
@@ -101,7 +101,7 @@ func diagPane(doc *fakeDoc, spans []DiagnosticSpan, styles Styles) Pane {
 
 func TestInlineDiagnosticsDrawsTheMostSevereMessageRightAligned(t *testing.T) {
 	t.Parallel()
-	styles := Styles{DiagError: style.Cell(lipgloss.NewStyle().Foreground(lipgloss.Color("1")))}
+	styles := Styles{DiagError: grid.Style{FG: ansi.BasicColor(1)}}
 	doc := newDoc("hello")
 	p := diagPane(doc, []DiagnosticSpan{
 		{Start: 0, End: 5, Severity: SeverityWarning, Message: "a warning"},
@@ -119,7 +119,7 @@ func TestInlineDiagnosticsDrawsTheMostSevereMessageRightAligned(t *testing.T) {
 	if x != 26 {
 		t.Fatalf("message starts at %d, want 26 (right-aligned with one blank edge)", x)
 	}
-	if got, want := g.At(x, 0).Style.FG, style.Cell(lipgloss.NewStyle().Foreground(lipgloss.Color("1"))).FG; got != want {
+	if got, want := g.At(x, 0).Style.FG, color.Color(ansi.BasicColor(1)); got != want {
 		t.Fatalf("message FG = %v, want the error colour %v", got, want)
 	}
 	if !strings.HasPrefix(row, "hello") {

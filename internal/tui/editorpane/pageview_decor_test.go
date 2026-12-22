@@ -4,9 +4,9 @@ import (
 	"strings"
 	"testing"
 
-	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
-	"github.com/tbxark/gvim/internal/tui/style"
+	"github.com/tbxark/gvim/internal/tui/grid"
 )
 
 // The page view deliberately keeps the source-column decorations off: the rulers
@@ -14,7 +14,7 @@ import (
 func TestPageViewKeepsRulersAndGuidesOff(t *testing.T) {
 	t.Parallel()
 	doc := composeDoc("# Title", "alpha beta gamma", "tail")
-	styles := Styles{Ruler: style.Cell(lipgloss.NewStyle().Background(lipgloss.Color("4")))}
+	styles := Styles{Ruler: grid.Style{BG: ansi.BasicColor(4)}}
 	p := Pane{
 		Doc: doc, PageView: PageView{On: true, Measure: 30, Markdown: true},
 		Styles: styles, Rulers: []int{3, 9}, IndentGuides: true,

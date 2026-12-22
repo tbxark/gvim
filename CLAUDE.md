@@ -150,7 +150,7 @@ package maps). The shape that needs several files to see:
   `docs/sidebar.md`.
 - Engine packages (`buffer`, `document`, `editor`, `search`, `syntax`, `fold`, `diff`,
   `encoding`, `session`, `decorations`, `textlayout`, `outline`) are TUI-free: no bubbletea, bubbles or
-  lipgloss. `document` is the per-file model; `editor` is the tab/action session over it. `internal/tui/style` is the only place theme data becomes lipgloss styles.
+  lipgloss. `document` is the per-file model; `editor` is the tab/action session over it. `internal/tui/style` is the only place theme data becomes grid styles.
 - Rendering is a custom cell grid (`internal/tui/grid`) on `charmbracelet/x/ansi`, not
   bubbles `viewport`/`textarea`. `Update` does no IO: file and finder work runs in
   `tea.Cmd`s. The palette and finder must not filter synchronously in `Update` (cap of

@@ -3,8 +3,6 @@ package style
 import (
 	"testing"
 
-	"reflect"
-
 	"github.com/tbxark/gvim/internal/tui/grid"
 	"github.com/tbxark/gvim/theme"
 )
@@ -44,26 +42,66 @@ func TestThemeKeyIDsAreDenseUniqueAndRoundTrip(t *testing.T) {
 	}
 }
 
-// TestTaggedCellKeepsColoursAndRecordsKeys checks the conversion: the colours are
-// style.Cell's, and the key ids are the theme keys named.
-func TestTaggedCellKeepsColoursAndRecordsKeys(t *testing.T) {
+// TestRolesRecordTheirThemeKeys checks that New tags each role with the keys it
+// reads, so a caller can paint a role without tagging it again. A side with no key
+// stays unknown, and a blended color names no key.
+func TestRolesRecordTheirThemeKeys(t *testing.T) {
 	t.Parallel()
 	dark, err := theme.Load("dark")
 	if err != nil {
 		t.Fatal(err)
 	}
-	plain := Cell(build(dark, ref{"editor", "fg"}, ref{"editor", "bg"}))
-	tagged := TaggedCell(build(dark, ref{"editor", "fg"}, ref{"editor", "bg"}), "editor", "fg", "editor", "bg")
-	if !sameGridStyle(plain, tagged) {
-		t.Fatalf("tagging changed the colours: %+v vs %+v", plain, tagged)
+	s := New(dark)
+	cases := []struct {
+		name   string
+		got    grid.Style
+		fg, bg uint16
+	}{
+		{"Editor", s.Editor, KeyIDFor("editor", "fg"), KeyIDFor("editor", "bg")},
+		{"Selection", s.Selection, KeyIDFor("editor", "fg"), KeyIDFor("editor", "selection_bg")},
+		{"Status", s.Status, KeyIDFor("ui", "status_bar_fg"), KeyIDFor("ui", "status_bar_bg")},
+		{"CurrentLine", s.CurrentLine, 0, KeyIDFor("editor", "current_line_bg")},
+		{"DiagError", s.DiagError, KeyIDFor("diagnostic", "error_fg"), 0},
+		{"Sticky", s.Sticky, KeyIDFor("editor", "fg"), 0},
 	}
-	if tagged.FGKey != KeyIDFor("editor", "fg") || tagged.BGKey != KeyIDFor("editor", "bg") {
-		t.Errorf("tagged ids = %d/%d, want editor.fg/editor.bg", tagged.FGKey, tagged.BGKey)
+	for _, c := range cases {
+		if c.got.FGKey != c.fg || c.got.BGKey != c.bg {
+			t.Errorf("%s keys = %d/%d, want %d/%d", c.name, c.got.FGKey, c.got.BGKey, c.fg, c.bg)
+		}
 	}
-	// A direct grid.Style can be tagged the same way.
-	direct := TaggedStyle(plain, "ui", "accent_fg", "", "")
-	if direct.FGKey != KeyIDFor("ui", "accent_fg") || direct.BGKey != 0 {
-		t.Errorf("TaggedStyle = %d/%d, want accent_fg/0", direct.FGKey, direct.BGKey)
+}
+
+// TestDecorRecordsTheKeyItRead checks that a decoration role names the key whose
+// color it took from its fallback chain.
+func TestDecorRecordsTheKeyItRead(t *testing.T) {
+	t.Parallel()
+	d := New(loadDark(t)).Decor
+	cases := []struct {
+		name string
+		got  uint16
+		want uint16
+	}{
+		{"IndentGuide", d.IndentGuide.FGKey, KeyIDFor("editor", "indentation_guide_fg")},
+		{"IndentRainbow[0]", d.IndentRainbow[0].FGKey, KeyIDFor("editor", "indent_rainbow_1")},
+		{"BracketRainbow[1]", d.BracketRainbow[1].FGKey, KeyIDFor("editor", "bracket_rainbow_2")},
+		{"BracketMatch", d.BracketMatch.FGKey, KeyIDFor("editor", "bracket_match_fg")},
+		{"TabHoverBG", d.TabHoverBG.BGKey, KeyIDFor("ui", "tab_hover_bg")},
+	}
+	for _, c := range cases {
+		if c.want == 0 || c.got != c.want {
+			t.Errorf("%s key = %d, want %d", c.name, c.got, c.want)
+		}
+	}
+}
+
+// TestTaggedStyleKeepsAnEmptySide checks that TaggedStyle overwrites only the sides
+// it names, so re-tagging a role does not drop the key New recorded.
+func TestTaggedStyleKeepsAnEmptySide(t *testing.T) {
+	t.Parallel()
+	base := grid.Style{FGKey: KeyIDFor("editor", "fg"), BGKey: KeyIDFor("editor", "bg")}
+	got := TaggedStyle(base, "ui", "accent_fg", "", "")
+	if got.FGKey != KeyIDFor("ui", "accent_fg") || got.BGKey != KeyIDFor("editor", "bg") {
+		t.Errorf("TaggedStyle = %d/%d, want accent_fg/editor.bg", got.FGKey, got.BGKey)
 	}
 }
 
@@ -92,11 +130,4 @@ func TestOverlayRolesCarryThemeKeys(t *testing.T) {
 	if ov.Muted.FGKey != KeyIDFor("ui", "popup_text_fg") || ov.Muted.BGKey != KeyIDFor("ui", "popup_bg") {
 		t.Errorf("Muted keys = %d/%d, want popup_text_fg/popup_bg", ov.Muted.FGKey, ov.Muted.BGKey)
 	}
-}
-
-// sameGridStyle compares grid styles by colours and attributes, ignoring the
-// provenance ids.
-func sameGridStyle(a, b grid.Style) bool {
-	a.FGKey, a.BGKey, b.FGKey, b.BGKey = 0, 0, 0, 0
-	return reflect.DeepEqual(a, b)
 }

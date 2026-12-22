@@ -12,7 +12,6 @@ import (
 	"github.com/tbxark/gvim/internal/tui/grid"
 	"github.com/tbxark/gvim/internal/tui/space"
 	"github.com/tbxark/gvim/internal/tui/split"
-	"github.com/tbxark/gvim/internal/tui/style"
 )
 
 // hexBytesPerRow is the number of bytes one hex row shows. The layout is the
@@ -563,7 +562,7 @@ func (m *Model) hexPane(g *grid.Grid, p split.Pane, doc Document) bool {
 	if h == nil || !h.on {
 		return false
 	}
-	cell := style.Cell(m.styles.Editor)
+	cell := m.styles.Editor
 	dim := cell
 	dim.Faint = true
 	for y := range p.H {
@@ -605,8 +604,8 @@ func (m *Model) hexPane(g *grid.Grid, p split.Pane, doc Document) bool {
 	if drawScrollbar {
 		maxTop := max(total-visible, 0)
 		thumbStart, thumbLen := space.Thumb(maxTop+p.H, p.H, h.top)
-		trackCell := style.Cell(m.styles.Scrollbar)
-		thumbCell := style.Cell(m.styles.ScrollbarThumb)
+		trackCell := m.styles.Scrollbar
+		thumbCell := m.styles.ScrollbarThumb
 		sbX := p.X + p.W - 1
 		for y := range p.H {
 			if y >= thumbStart && y < thumbStart+thumbLen {

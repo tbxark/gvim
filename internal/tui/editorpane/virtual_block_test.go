@@ -1,13 +1,13 @@
 package editorpane
 
 import (
-	"github.com/tbxark/gvim/document"
 	"testing"
 
-	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/tbxark/gvim/buffer"
-	"github.com/tbxark/gvim/internal/tui/style"
+	"github.com/tbxark/gvim/document"
+	"github.com/tbxark/gvim/internal/tui/grid"
 )
 
 // blockDoc is a document with a block selection's rectangle.
@@ -23,7 +23,7 @@ func (d blockDoc) BlockSelection() (document.BlockRect, bool) { return d.rect, t
 func blockPane(t *testing.T, doc *fakeDoc, rect document.BlockRect) (Pane, Styles) {
 	t.Helper()
 	doc.cursor = buffer.Pos{Line: doc.cursor.Line, Col: doc.cursor.Col}
-	styles := Styles{Selection: style.Cell(lipgloss.NewStyle().Background(lipgloss.Color("2")))}
+	styles := Styles{Selection: grid.Style{BG: ansi.BasicColor(2)}}
 	return Pane{Doc: blockDoc{fakeDoc: doc, rect: rect}, HideGutter: true, Wrap: false, Styles: styles}, styles
 }
 

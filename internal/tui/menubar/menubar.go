@@ -941,7 +941,7 @@ func newStyles(st style.Styles) styles {
 	disabled := ov.Box
 	disabled.Faint = true
 	return styles{
-		bar:         style.TaggedCell(st.Menu, "ui", "menu_fg", "ui", "menu_bg"),
+		bar:         st.Menu,
 		activeLabel: ov.Selected,
 		chrome:      ov,
 		disabled:    disabled,

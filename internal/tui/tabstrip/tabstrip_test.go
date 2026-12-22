@@ -1,9 +1,10 @@
 package tabstrip
 
 import (
+	"image/color"
 	"testing"
 
-	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/tbxark/gvim/internal/tui/frame"
 	"github.com/tbxark/gvim/internal/tui/grid"
@@ -14,7 +15,7 @@ import (
 func TestActiveTabBoundariesMatch(t *testing.T) {
 	tabs := []frame.TabInfo{{Name: "one.go"}, {Name: "two.go", Active: true}, {Name: "three.go"}}
 	s := frame.PlaceStrip(0, 60, tabs, 0, icons.Plain)
-	st := style.Styles{TabBar: lipgloss.NewStyle().Background(lipgloss.Color("0")), TabActive: lipgloss.NewStyle().Background(lipgloss.Color("4")), Scrollbar: lipgloss.NewStyle().Foreground(lipgloss.Color("8"))}
+	st := style.Styles{TabBar: grid.Style{BG: ansi.BasicColor(0)}, TabActive: grid.Style{BG: ansi.BasicColor(4)}, Scrollbar: grid.Style{FG: ansi.BasicColor(8)}}
 	g := grid.New(60, 1)
 	Draw(g, st, 0, 0, s, frame.HitTarget{})
 	var boundaries []grid.Cell
@@ -37,15 +38,15 @@ func TestActiveTabBoundariesMatch(t *testing.T) {
 func TestPreviewItalicAndTabCloseHoverColors(t *testing.T) {
 	tabs := []frame.TabInfo{{Name: "a.go", Preview: true}, {Name: "b.go", Active: true}}
 	s := frame.PlaceStrip(0, 60, tabs, 0, icons.Plain)
-	hoverBG := lipgloss.Color("#223344")
-	closeFG := lipgloss.Color("#ff5555")
+	hoverBG := color.RGBA{R: 0x22, G: 0x33, B: 0x44, A: 0xff}
+	closeFG := color.RGBA{R: 0xff, G: 0x55, B: 0x55, A: 0xff}
 	st := style.Styles{
-		TabBar:    lipgloss.NewStyle().Background(lipgloss.Color("#111111")),
-		Tab:       lipgloss.NewStyle().Background(lipgloss.Color("#181818")).Foreground(lipgloss.Color("#cccccc")),
-		TabActive: lipgloss.NewStyle().Background(lipgloss.Color("#00ADD8")).Foreground(lipgloss.Color("#000000")),
+		TabBar:    grid.Style{BG: color.RGBA{R: 0x11, G: 0x11, B: 0x11, A: 0xff}},
+		Tab:       grid.Style{BG: color.RGBA{R: 0x18, G: 0x18, B: 0x18, A: 0xff}, FG: color.RGBA{R: 0xcc, G: 0xcc, B: 0xcc, A: 0xff}},
+		TabActive: grid.Style{BG: color.RGBA{R: 0x00, G: 0xAD, B: 0xD8, A: 0xff}, FG: color.RGBA{R: 0x00, G: 0x00, B: 0x00, A: 0xff}},
 		Decor: style.Decor{
-			TabHoverBG:      lipgloss.NewStyle().Background(hoverBG),
-			TabCloseHoverFG: lipgloss.NewStyle().Foreground(closeFG),
+			TabHoverBG:      grid.Style{BG: hoverBG, BGKey: 7},
+			TabCloseHoverFG: grid.Style{FG: closeFG, FGKey: 9},
 		},
 	}
 	g := grid.New(60, 1)
@@ -65,12 +66,12 @@ func TestPreviewItalicAndTabCloseHoverColors(t *testing.T) {
 	if !labelCell.Style.Italic {
 		t.Fatal("preview tab label was not drawn italic")
 	}
-	if labelCell.Style.BG != hoverBG {
-		t.Fatalf("hovered inactive tab BG = %v, want %v", labelCell.Style.BG, hoverBG)
+	if labelCell.Style.BG != hoverBG || labelCell.Style.BGKey != 7 {
+		t.Fatalf("hovered inactive tab BG = %v key %d, want %v key 7", labelCell.Style.BG, labelCell.Style.BGKey, hoverBG)
 	}
 	closeCell := g.At(closeX, 0)
-	if closeCell.Style.FG != closeFG {
-		t.Fatalf("hovered tab close FG = %v, want %v", closeCell.Style.FG, closeFG)
+	if closeCell.Style.FG != closeFG || closeCell.Style.FGKey != 9 {
+		t.Fatalf("hovered tab close FG = %v key %d, want %v key 9", closeCell.Style.FG, closeCell.Style.FGKey, closeFG)
 	}
 	for _, r := range s.Runs {
 		if r.Kind == frame.HitTabNew {

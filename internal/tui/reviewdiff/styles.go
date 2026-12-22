@@ -66,12 +66,12 @@ type Styles struct {
 // NewStyles resolves Review Diff Mode styles from th.
 func NewStyles(th theme.Theme) Styles {
 	chrome := style.New(th)
-	text := style.TaggedCell(chrome.Editor, "editor", "fg", "editor", "bg")
-	gutter := style.TaggedCell(chrome.Gutter, "editor", "line_number_fg", "editor", "line_number_bg")
-	curLine := style.TaggedCell(chrome.CurrentLine, "", "", "editor", "current_line_bg")
-	accent := style.TaggedCell(chrome.Accent, "ui", "accent_fg", "ui", "accent_bg")
-	tabBar := style.TaggedCell(chrome.TabBar, "ui", "tab_inactive_fg", "ui", "tab_separator_bg")
-	tabActive := style.TaggedCell(chrome.TabActive, "ui", "tab_active_fg", "ui", "tab_active_bg")
+	text := chrome.Editor
+	gutter := chrome.Gutter
+	curLine := chrome.CurrentLine
+	accent := chrome.Accent
+	tabBar := style.TaggedStyle(chrome.TabBar, "ui", "tab_inactive_fg", "", "")
+	tabActive := chrome.TabActive
 	if tabBar.FG == nil {
 		tabBar.FG = text.FG
 	}
@@ -88,7 +88,7 @@ func NewStyles(th theme.Theme) Styles {
 	}
 
 	hunkHeader := gutter
-	if sticky := style.Cell(chrome.Sticky); sticky.BG != nil {
+	if sticky := chrome.Sticky; sticky.BG != nil {
 		hunkHeader.BG = sticky.BG
 	}
 	if hunkHeader.FG == nil {
@@ -117,7 +117,7 @@ func NewStyles(th theme.Theme) Styles {
 	headerPillHot.Bold = true
 
 	headerWarn := tabBar
-	if fg := style.Cell(chrome.DiagWarning).FG; fg != nil {
+	if fg := chrome.DiagWarning.FG; fg != nil {
 		headerWarn.FG = fg
 	}
 	headerWarn.Bold = true
@@ -146,10 +146,10 @@ func NewStyles(th theme.Theme) Styles {
 		HunkHeaderCur:  hunkHeaderCur,
 		Filler:         filler,
 		SplitBorder:    splitBorder,
-		Scrollbar:      style.TaggedCell(chrome.Scrollbar, "ui", "scrollbar_track_fg", "editor", "bg"),
-		ScrollbarThumb: style.TaggedCell(chrome.ScrollbarThumb, "ui", "scrollbar_thumb_fg", "editor", "bg"),
-		Match:          style.TaggedCell(chrome.Match, "search", "match_fg", "search", "match_bg"),
-		CurrentMatch:   style.TaggedCell(chrome.CurrentMatch, "search", "current_match_fg", "search", "current_match_bg"),
+		Scrollbar:      chrome.Scrollbar,
+		ScrollbarThumb: chrome.ScrollbarThumb,
+		Match:          chrome.Match,
+		CurrentMatch:   chrome.CurrentMatch,
 		InputField:     inputField,
 		InputCaret:     inputCaret,
 

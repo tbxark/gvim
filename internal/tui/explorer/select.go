@@ -9,7 +9,6 @@ import (
 	tree "github.com/tbxark/gvim/explorer"
 	"github.com/tbxark/gvim/fuzzy"
 	"github.com/tbxark/gvim/internal/tui/grid"
-	"github.com/tbxark/gvim/internal/tui/style"
 )
 
 // transient is the explorer state beyond the cursor: the rows picked with Space
@@ -276,7 +275,7 @@ func (p Panel) rowStyle(r tree.Row, body grid.Style) grid.Style {
 	s := p.state()
 	st := body
 	if s.picked[r.Path] {
-		st = style.Cell(p.styles.Selection)
+		st = p.styles.Selection
 	}
 	if s.cut[r.Path] || r.Ignored {
 		st.Faint = true

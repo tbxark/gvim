@@ -5,7 +5,6 @@ import (
 	"strings"
 	"testing"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/tbxark/gvim/internal/tui/frame"
@@ -206,8 +205,8 @@ func TestDrawTabStripPaintsTheFixtureRow(t *testing.T) {
 
 func TestDrawTabStripMarksTheActiveTab(t *testing.T) {
 	st := style.Styles{
-		Tab:       lipgloss.NewStyle().Italic(true),
-		TabActive: lipgloss.NewStyle().Bold(true),
+		Tab:       grid.Style{Italic: true},
+		TabActive: grid.Style{Bold: true},
 	}
 	g := grid.New(40, 3)
 	tabstrip.Draw(g, st, 0, 1, frame.PlaceStrip(0, 40, []TabInfo{{Name: "a.txt"}, {Name: "b.txt", Active: true}}, 0, icons.Plain), frame.HitTarget{})
@@ -270,7 +269,7 @@ func TestDrawTabStripDrawsOverflowMarkers(t *testing.T) {
 func TestTabStripHoverAndFocus(t *testing.T) {
 	tabs := []TabInfo{{Name: "a.txt", Active: true}, {Name: "b.txt"}}
 	s := frame.PlaceStrip(0, 40, tabs, 0, icons.Plain)
-	st := style.Styles{Accent: lipgloss.NewStyle().Background(lipgloss.Color("4"))}
+	st := style.Styles{Accent: grid.Style{BG: ansi.BasicColor(4)}}
 
 	var second, closeAt frame.Run
 	for _, r := range s.Runs {

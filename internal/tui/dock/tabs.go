@@ -1264,10 +1264,10 @@ func (t *Tabs) drawStrip(g *grid.Grid, l frame.Layout, st style.Styles) {
 		return
 	}
 	x0, w := l.DockX, l.EditorW
-	bar := style.Cell(st.ExplorerTitle)
-	active := style.Cell(st.TabActive)
-	inactive := style.Cell(st.Tab)
-	accent := style.Cell(st.Accent).BG
+	bar := st.ExplorerTitle
+	active := st.TabActive
+	inactive := st.Tab
+	accent := st.Accent.BG
 	// A focused dock marks its active tab in the leading cell, the same accent
 	// marker the editor strip and the sidebar use for the band with the keyboard.
 	// The shell's caret is in the body, so without this the title row does not say
@@ -1297,7 +1297,7 @@ func (t *Tabs) drawStrip(g *grid.Grid, l frame.Layout, st style.Styles) {
 		g.Put(x0+r.x, l.DockY, x0+r.x+r.w, ansi.Truncate(label, r.w, "…"), cell)
 		if focused && r.index == t.active {
 			marker := cell
-			marker.FG = accent
+			marker.FG, marker.FGKey = accent, st.Accent.BGKey
 			g.Set(x0+r.x, l.DockY, "▌", marker)
 		}
 	}

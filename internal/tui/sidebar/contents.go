@@ -636,9 +636,9 @@ func (c *Contents) Draw(dst *grid.Grid, x, width int, sec Section, ic icons.Mode
 		return
 	}
 	right := x + width
-	body := style.TaggedCell(st.Explorer, "editor", "fg", "editor", "bg")
-	sel := style.TaggedCell(st.Selection, "editor", "fg", "editor", "selection_bg")
-	accent := style.Cell(st.Accent).BG
+	body := st.Explorer
+	sel := st.Selection
+	accent := st.Accent.BG
 	for y := sec.BodyTop; y <= sec.BodyBottom; y++ {
 		dst.Fill(x, right, y, body)
 		dst.Set(x, y, "│", body)

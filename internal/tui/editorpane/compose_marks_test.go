@@ -3,15 +3,15 @@ package editorpane
 import (
 	"testing"
 
-	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
-	"github.com/tbxark/gvim/internal/tui/style"
+	"github.com/tbxark/gvim/internal/tui/grid"
 )
 
 func TestComposeMapsSearchHighlights(t *testing.T) {
 	t.Parallel()
 	doc := composeDoc("Some **bold** text", "plain end")
-	styles := Styles{Match: style.Cell(lipgloss.NewStyle().Background(lipgloss.Color("3")))}
+	styles := Styles{Match: grid.Style{BG: ansi.BasicColor(3)}}
 	// The match covers source columns of the hidden "bold" text (7..11).
 	p := Pane{
 		Doc: doc, PageView: PageView{On: true, Measure: 30, Markdown: true}, Styles: styles,
@@ -38,7 +38,7 @@ func TestComposeMapsSearchHighlights(t *testing.T) {
 func TestComposeMapsDiagnostics(t *testing.T) {
 	t.Parallel()
 	doc := composeDoc("Some **bold** text", "plain end")
-	styles := Styles{DiagError: style.Cell(lipgloss.NewStyle().Foreground(lipgloss.Color("1")))}
+	styles := Styles{DiagError: grid.Style{FG: ansi.BasicColor(1)}}
 	p := Pane{
 		Doc: doc, PageView: PageView{On: true, Measure: 30, Markdown: true}, Styles: styles,
 		Diagnostics: func(line int) []DiagnosticSpan {

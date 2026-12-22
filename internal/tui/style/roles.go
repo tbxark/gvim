@@ -1,8 +1,6 @@
 package style
 
 import (
-	"charm.land/lipgloss/v2"
-
 	"github.com/tbxark/gvim/internal/tui/grid"
 	"github.com/tbxark/gvim/theme"
 )
@@ -63,18 +61,8 @@ func KeyName(id uint16) (section, key string, ok bool) {
 	return entry.Section, entry.Key, true
 }
 
-// TaggedCell converts a lipgloss style and records the theme keys its foreground
-// and background come from, for the inspector. Empty section/key pairs leave that
-// side unknown; the colors come from st itself.
-func TaggedCell(st lipgloss.Style, fgSection, fgKey, bgSection, bgKey string) grid.Style {
-	c := Cell(st)
-	c.FGKey = KeyIDFor(fgSection, fgKey)
-	c.BGKey = KeyIDFor(bgSection, bgKey)
-	return c
-}
-
-// gridStyleWithKeys is TaggedStyle for ids that are already resolved (the overlay
-// roles mix colors, so their grid.Style is built directly).
+// gridStyleWithKeys is TaggedStyle for ids that are already resolved (the mixed
+// overlay roles build their grid.Style directly).
 func gridStyleWithKeys(c grid.Style, fg, bg uint16) grid.Style {
 	c.FGKey, c.BGKey = fg, bg
 	return c
@@ -88,8 +76,8 @@ func focusAccent(accent grid.Style) grid.Style {
 }
 
 // TaggedStyle records the ids of the given theme keys on an existing grid style.
-// It is the direct-grid.Style form of TaggedCell (the overlay roles build their
-// grid styles themselves). Empty section/key pairs leave that side unchanged.
+// The roles of New record their own keys; this is for a style built elsewhere or
+// tagged with other keys. Empty section/key pairs leave that side unchanged.
 func TaggedStyle(c grid.Style, fgSection, fgKey, bgSection, bgKey string) grid.Style {
 	if fgSection != "" && fgKey != "" {
 		c.FGKey = KeyIDFor(fgSection, fgKey)

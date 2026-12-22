@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/tbxark/gvim/internal/terminal"
@@ -546,8 +545,11 @@ func TestDockTitleMarksTheFocusedTab(t *testing.T) {
 	tabs, _ := newTestTabs(t, &notices)
 	startTab(t, tabs)
 	l := stripLayout()
-	st := style.Styles{Accent: lipgloss.NewStyle().Background(lipgloss.Color("4"))}
-	accent := style.Cell(st.Accent).BG
+	st := style.Styles{
+		Accent:    grid.Style{BG: ansi.BasicColor(4), BGKey: 7},
+		TabActive: grid.Style{FG: ansi.BasicColor(0), FGKey: 3},
+	}
+	accent := st.Accent.BG
 
 	tabs.Active().SetFocus(true)
 	focused := grid.New(60, 8)
@@ -557,6 +559,9 @@ func TestDockTitleMarksTheFocusedTab(t *testing.T) {
 	}
 	if got := focused.At(l.DockX+1, l.DockY).Style.FG; got != accent {
 		t.Fatalf("marker ink = %v, want the accent %v", got, accent)
+	}
+	if got := focused.At(l.DockX+1, l.DockY).Style.FGKey; got != st.Accent.BGKey {
+		t.Fatalf("marker ink key = %d, want the accent's %d", got, st.Accent.BGKey)
 	}
 
 	tabs.Active().SetFocus(false)

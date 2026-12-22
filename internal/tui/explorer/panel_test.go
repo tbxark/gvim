@@ -11,7 +11,6 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	tree "github.com/tbxark/gvim/explorer"
@@ -186,11 +185,11 @@ func TestDrawNoMarkerWhenUnfocused(t *testing.T) {
 func TestCursorBandFollowsFocus(t *testing.T) {
 	t.Parallel()
 	styles := style.Styles{
-		Selection:   lipgloss.NewStyle().Background(lipgloss.Color("4")),
-		CurrentLine: lipgloss.NewStyle().Background(lipgloss.Color("8")),
+		Selection:   grid.Style{BG: ansi.BasicColor(4)},
+		CurrentLine: grid.Style{BG: ansi.BasicColor(8)},
 	}
-	sel := style.Cell(styles.Selection).BG
-	line := style.Cell(styles.CurrentLine).BG
+	sel := styles.Selection.BG
+	line := styles.CurrentLine.BG
 	for _, tt := range []struct {
 		name    string
 		focused bool
@@ -234,15 +233,15 @@ func TestDrawScrollbar(t *testing.T) {
 	t.Parallel()
 	tr := openTree(t, manyFiles(t, 10))
 	styles := style.Styles{
-		Scrollbar:      lipgloss.NewStyle().Foreground(lipgloss.Color("2")),
-		ScrollbarThumb: lipgloss.NewStyle().Foreground(lipgloss.Color("3")),
+		Scrollbar:      grid.Style{FG: ansi.BasicColor(2)},
+		ScrollbarThumb: grid.Style{FG: ansi.BasicColor(3)},
 	}
 	g := grid.New(12, 6)
 	New(tr, styles, nil).Draw(g, Geometry{Top: 1, Width: 12, Bottom: 6, Focused: true})
 
 	// Four body rows for eleven tree rows: the thumb is one row, at the top.
-	track := style.Cell(styles.Scrollbar).FG
-	thumb := style.Cell(styles.ScrollbarThumb).FG
+	track := styles.Scrollbar.FG
+	thumb := styles.ScrollbarThumb.FG
 	if got := g.At(10, 2).Style.BG; got != thumb {
 		t.Errorf("top scrollbar cell BG %v, want thumb %v", got, thumb)
 	}
@@ -443,10 +442,10 @@ func TestWheelScrollsTree(t *testing.T) {
 func TestScrollbarTrackPressCentersThumb(t *testing.T) {
 	t.Parallel()
 	styles := style.Styles{
-		Scrollbar:      lipgloss.NewStyle().Foreground(lipgloss.Color("2")),
-		ScrollbarThumb: lipgloss.NewStyle().Foreground(lipgloss.Color("3")),
+		Scrollbar:      grid.Style{FG: ansi.BasicColor(2)},
+		ScrollbarThumb: grid.Style{FG: ansi.BasicColor(3)},
 	}
-	thumb := style.Cell(styles.ScrollbarThumb).FG
+	thumb := styles.ScrollbarThumb.FG
 	geo := Geometry{Top: 1, Width: 12, Bottom: 6}
 	dir := manyFiles(t, 10) // eleven rows in four body rows: a one-row thumb
 	for row := range 4 {
@@ -738,7 +737,7 @@ func TestDrawMarkerIsTheAccent(t *testing.T) {
 	g := grid.New(12, 8)
 	New(tr, st, nil).Draw(g, Geometry{Top: 1, Width: 12, Bottom: 7, Focused: true})
 	// The root row is selected, so its marker is the first cell after the border.
-	want := style.Cell(st.Accent).BG
+	want := st.Accent.BG
 	if c := g.At(1, 2); c.Text != "▌" || c.Style.FG != want {
 		t.Fatalf("marker cell %q has fg %v, want the accent %v", c.Text, c.Style.FG, want)
 	}

@@ -22,8 +22,8 @@ func (p *Panel) Draw(g *grid.Grid, l frame.Layout, st style.Styles) {
 	if cols, _ := p.contentSize(); cols > 0 {
 		p.reflowPrior(cols)
 	}
-	bar := style.Cell(st.ExplorerTitle)
-	body := style.Cell(st.Editor)
+	bar := st.ExplorerTitle
+	body := st.Editor
 	g.Fill(x0, x0+w, l.DockY, bar)
 	g.Put(x0+1, l.DockY, x0+w, p.title(), bar)
 
@@ -36,7 +36,7 @@ func (p *Panel) Draw(g *grid.Grid, l frame.Layout, st style.Styles) {
 		sc = p.term.Screen()
 	}
 	if p.scroll.on {
-		p.paintScrollback(g, x0, top, rows, w, sc, body, style.Cell(st.Selection).BG)
+		p.paintScrollback(g, x0, top, rows, w, sc, body, st.Selection.BG)
 		return
 	}
 	if p.term == nil {

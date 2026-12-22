@@ -3,8 +3,7 @@ package style
 import (
 	"strconv"
 
-	"charm.land/lipgloss/v2"
-
+	"github.com/tbxark/gvim/internal/tui/grid"
 	"github.com/tbxark/gvim/theme"
 )
 
@@ -16,17 +15,17 @@ const RainbowLevels = 6
 // guides, bracket highlights and whitespace marks inside a selection. Each role
 // follows Fresh's fallback chain, so a theme that omits a key still has a color.
 type Decor struct {
-	WhitespaceSelected lipgloss.Style // editor.whitespace_indicator_selected_fg
-	IndentGuide        lipgloss.Style // editor.indentation_guide_fg
-	IndentRainbow      [RainbowLevels]lipgloss.Style
-	BracketMatch       lipgloss.Style // editor.bracket_match_fg, the pair at the caret
-	BracketRainbow     [RainbowLevels]lipgloss.Style
+	WhitespaceSelected grid.Style // editor.whitespace_indicator_selected_fg
+	IndentGuide        grid.Style // editor.indentation_guide_fg
+	IndentRainbow      [RainbowLevels]grid.Style
+	BracketMatch       grid.Style // editor.bracket_match_fg, the pair at the caret
+	BracketRainbow     [RainbowLevels]grid.Style
 	// BracketPair holds the attributes of the pair at the caret when the brackets
 	// are colored by depth: editor.bracket_rainbow_match_modifier, bold and
 	// underlined when the theme gives none.
-	BracketPair     lipgloss.Style
-	TabHoverBG      lipgloss.Style // ui.tab_hover_bg
-	TabCloseHoverFG lipgloss.Style // ui.tab_close_hover_fg
+	BracketPair     grid.Style
+	TabHoverBG      grid.Style // ui.tab_hover_bg
+	TabCloseHoverFG grid.Style // ui.tab_close_hover_fg
 }
 
 // syntaxFallbacks are the syntax keys that the bracket rainbow levels fall back to.
@@ -38,7 +37,7 @@ func newDecor(th theme.Theme) Decor {
 		WhitespaceSelected: firstFG(th, ref{"editor", "whitespace_indicator_selected_fg"}, refWhitespace),
 		IndentGuide:        firstFG(th, ref{"editor", "indentation_guide_fg"}, refWhitespace),
 		BracketMatch:       firstFG(th, ref{"editor", "bracket_match_fg"}, ref{"editor", "cursor"}),
-		BracketPair:        lipgloss.NewStyle().Bold(true).Underline(true),
+		BracketPair:        grid.Style{Bold: true, Underline: true},
 		TabHoverBG:         build(th, ref{}, ref{"ui", "tab_hover_bg"}),
 		TabCloseHoverFG:    firstFG(th, ref{"ui", "tab_close_hover_fg"}),
 	}
@@ -48,17 +47,18 @@ func newDecor(th theme.Theme) Decor {
 		d.BracketRainbow[i] = firstFG(th, ref{"editor", "bracket_rainbow_" + n}, ref{"syntax", syntaxFallbacks[i]})
 	}
 	if c, ok := th.Value("editor", "bracket_rainbow_match_modifier"); ok {
-		d.BracketPair = modifiers(lipgloss.NewStyle(), c.Modifiers)
+		d.BracketPair = grid.Style{}
+		ApplyAttributeNames(&d.BracketPair, c.Modifiers)
 	}
 	return d
 }
 
 // firstFG returns a style with the foreground of the first ref the theme defines.
-func firstFG(th theme.Theme, refs ...ref) lipgloss.Style {
+func firstFG(th theme.Theme, refs ...ref) grid.Style {
 	for _, r := range refs {
 		if _, ok := th.Value(r.section, r.key); ok {
 			return build(th, r, ref{})
 		}
 	}
-	return lipgloss.NewStyle()
+	return grid.Style{}
 }

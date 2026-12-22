@@ -231,7 +231,7 @@ column's section stack: `Layout`, header rows, the Contents widget; docs/sidebar
 and pure pane geometry), `tabstrip` (strip painting and pointer mapping), `grid` (cell
 surface on `x/ansi`), `space` (padding, text fitting, `Rect`, the shared card
 geometry `CardWidth`/`CardBox`, and the shared click counter, scrollbar thumb and
-checkbox widgets), `style` (theme → lipgloss
+checkbox widgets), `style` (theme → grid
 styles and syntax-kind foregrounds; the only place that happens), `icons` (Nerd Font glyphs), `editorpane`
 (paints the text area; pure renderer, no tea), `menubar` (menu bar + dropdowns; hand-maintained
 menu table), `explorer` (file-tree panel), `palette` (command palette overlay), `find`

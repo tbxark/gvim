@@ -94,9 +94,9 @@ func TestStickyBandPinsTheRunFirstRowsAncestors(t *testing.T) {
 	// The pinned band has the gutter ground, the run the panel ground. The cursor is
 	// the pinned root, and a cursor keeps its own ground on a pinned row, as Fresh's
 	// explorer does.
-	gutter := style.Cell(st.Gutter)
-	panel := style.Cell(st.Explorer)
-	cursor := style.Cell(st.CurrentLine)
+	gutter := st.Gutter
+	panel := st.Explorer
+	cursor := st.CurrentLine
 	if got := gr.At(3, 2).Style.BG; got != cursor.BG {
 		t.Errorf("pinned cursor row ground = %v, want the current-line ground %v", got, cursor.BG)
 	}

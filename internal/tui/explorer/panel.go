@@ -315,8 +315,8 @@ func (p Panel) Draw(dst *grid.Grid, g Geometry) {
 	if p.tree == nil || g.Width < 2 {
 		return
 	}
-	body := style.TaggedCell(p.styles.Explorer, "editor", "fg", "editor", "bg")
-	head := style.TaggedCell(p.styles.ExplorerTitle, "ui", "menu_fg", "ui", "menu_bg")
+	body := p.styles.Explorer
+	head := p.styles.ExplorerTitle
 	right := g.X + g.Width
 	dst.Fill(g.X, right, g.Top, head)
 	h := HeaderFor(g.Width, g.Icons)
@@ -339,7 +339,7 @@ func (p Panel) Draw(dst *grid.Grid, g Geometry) {
 		}
 		if btnStart-fx >= 3 {
 			filterSt := head
-			if fg := style.Cell(p.styles.Accent).BG; fg != nil {
+			if fg := p.styles.Accent.BG; fg != nil {
 				filterSt.FG = fg
 			}
 			dst.Put(fx, g.Top, btnStart, "/"+space.End(q, btnStart-fx-2)+" ", filterSt)
@@ -374,7 +374,7 @@ func (p Panel) DrawBody(dst *grid.Grid, g Geometry) {
 // gutter ground (or faint when the theme has none), then the run itself. The band
 // never takes the whole body; the run keeps at least one row (see tree.Viewport).
 func (p Panel) drawBody(dst *grid.Grid, g Geometry) {
-	body := style.TaggedCell(p.styles.Explorer, "editor", "fg", "editor", "bg")
+	body := p.styles.Explorer
 	rows := p.tree.Rows()
 	n := g.bodyRows()
 	off, pins := tree.Viewport(rows, p.tree.ScrollOffset(), n)
@@ -384,10 +384,10 @@ func (p Panel) drawBody(dst *grid.Grid, g Geometry) {
 	if over {
 		thumbStart, thumbLen = space.ThumbMax(len(rows), n, off, tree.MaxScroll(rows, n))
 	}
-	track := grid.Style{BG: style.Cell(p.styles.Scrollbar).FG, BGKey: style.KeyIDFor("ui", "scrollbar_track_fg")}
-	thumb := grid.Style{BG: style.Cell(p.styles.ScrollbarThumb).FG, BGKey: style.KeyIDFor("ui", "scrollbar_thumb_fg")}
-	accent := style.Cell(p.styles.Accent).BG
-	pinned := style.TaggedCell(p.styles.Gutter, "editor", "line_number_fg", "editor", "line_number_bg")
+	track := grid.Style{BG: p.styles.Scrollbar.FG, BGKey: style.KeyIDFor("ui", "scrollbar_track_fg")}
+	thumb := grid.Style{BG: p.styles.ScrollbarThumb.FG, BGKey: style.KeyIDFor("ui", "scrollbar_thumb_fg")}
+	accent := p.styles.Accent.BG
+	pinned := p.styles.Gutter
 	sep := body
 	if pinned.FG != nil {
 		sep.FG = pinned.FG
@@ -416,9 +416,9 @@ func (p Panel) drawBody(dst *grid.Grid, g Geometry) {
 			// tree still says which file the editor holds while the focus is in the
 			// text. A picked row keeps its own selection band.
 			if isCursor && !picked {
-				ground := style.Cell(p.styles.CurrentLine)
+				ground := p.styles.CurrentLine
 				if g.Focused {
-					ground = style.Cell(p.styles.Selection)
+					ground = p.styles.Selection
 				}
 				if ground.BG != nil {
 					st.BG, st.BGKey = ground.BG, ground.BGKey
@@ -564,11 +564,11 @@ func (p Panel) drawRow(dst *grid.Grid, r tree.Row, y, left, width int, over, mar
 func (p Panel) gitMarkFG(mark rune) color.Color {
 	switch mark {
 	case 'M':
-		return style.Cell(p.styles.DiagWarning).FG
+		return p.styles.DiagWarning.FG
 	case 'D':
-		return style.Cell(p.styles.DiagError).FG
+		return p.styles.DiagError.FG
 	case 'A', 'U', '?':
-		return style.Cell(p.styles.DiagInfo).FG
+		return p.styles.DiagInfo.FG
 	}
 	return nil
 }

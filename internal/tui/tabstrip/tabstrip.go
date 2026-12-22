@@ -27,11 +27,11 @@ import (
 // hover is the run under the pointer; its text is underlined, so
 // a tab, its close glyph and the plus say they are targets before they are pressed.
 func Draw(g *grid.Grid, st style.Styles, x0, y int, s frame.Strip, hover frame.HitTarget) {
-	barStyle := style.Cell(st.TabBar)
+	barStyle := st.TabBar
 	g.Fill(x0, g.Width(), y, barStyle)
-	tab, active := style.Cell(st.Tab), style.Cell(st.TabActive)
-	hoverBG := style.Cell(st.Decor.TabHoverBG).BG
-	closeHoverFG := style.Cell(st.Decor.TabCloseHoverFG).FG
+	tab, active := st.Tab, st.TabActive
+	hoverBG := st.Decor.TabHoverBG.BG
+	closeHoverFG := st.Decor.TabCloseHoverFG.FG
 	for i, r := range s.Runs {
 		cell := tab
 		switch {
@@ -48,12 +48,12 @@ func Draw(g *grid.Grid, st style.Styles, x0, y int, s frame.Strip, hover frame.H
 		}
 		isTabHover := hover.Kind != frame.HitNone && (hover.Kind == frame.HitTab || hover.Kind == frame.HitTabClose) && hover.Index == r.Index
 		if isTabHover && r.Index != s.Active && hoverBG != nil && (r.Kind == frame.HitTab || r.Kind == frame.HitTabClose) {
-			cell.BG = hoverBG
+			cell.BG, cell.BGKey = hoverBG, st.Decor.TabHoverBG.BGKey
 		}
 		if hover.Kind != frame.HitNone && hover.Kind == r.Kind && hover.Index == r.Index {
 			cell.Underline = true
 			if r.Kind == frame.HitTabClose && closeHoverFG != nil {
-				cell.FG = closeHoverFG
+				cell.FG, cell.FGKey = closeHoverFG, st.Decor.TabCloseHoverFG.FGKey
 			}
 		}
 		g.Put(r.X, y, g.Width(), r.Text, cell)
@@ -62,7 +62,7 @@ func Draw(g *grid.Grid, st style.Styles, x0, y int, s frame.Strip, hover frame.H
 		if boundary {
 			sep := barStyle
 			sep.Underline = cell.Underline
-			if fg := style.Cell(st.Scrollbar).FG; fg != nil {
+			if fg := st.Scrollbar.FG; fg != nil {
 				sep.FG = fg
 			} else {
 				sep.Faint = true

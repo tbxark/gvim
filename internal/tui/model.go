@@ -2720,7 +2720,7 @@ func (m *Model) paintIntoWithCaret(g *grid.Grid) (cx, cy int, ok, paintedFocus b
 		g.Put(0, 0, g.Width(), frame.GateText, grid.Style{})
 		return 0, 0, false, false
 	}
-	body := style.TaggedCell(m.styles.Editor, "editor", "fg", "editor", "bg")
+	body := m.styles.Editor
 	g.Clear(body)
 	if m.review.active {
 		m.paintReviewMode(g, l)
@@ -2746,7 +2746,7 @@ func (m *Model) paintIntoWithCaret(g *grid.Grid) (cx, cy int, ok, paintedFocus b
 	// are drawn over the menu. A hidden bar paints nothing, so row 0 stays with
 	// the tab strip or the body.
 	if l.MenuOn {
-		band := style.TaggedCell(m.styles.Menu, "ui", "menu_fg", "ui", "menu_bg")
+		band := m.styles.Menu
 		for y := l.MenuTop; y <= l.MenuBottom; y++ {
 			g.Fill(0, g.Width(), y, band)
 		}
@@ -3015,7 +3015,7 @@ func (m *Model) paintGripHover(g *grid.Grid, l frame.Layout) {
 	if l.ExRight {
 		x = l.ExX
 	}
-	accent := style.Cell(m.styles.Accent).BG
+	accent := m.styles.Accent.BG
 	ink := grid.Style{FG: accent}
 	if accent != nil {
 		ink.FGKey = style.KeyIDFor("ui", "accent_bg")
@@ -3033,13 +3033,13 @@ func (m *Model) paintStatus(g *grid.Grid, l frame.Layout) {
 	if !l.StatusOn {
 		return
 	}
-	bar := style.TaggedCell(m.styles.Status, "ui", "status_bar_fg", "ui", "status_bar_bg")
-	palette := style.TaggedCell(m.styles.Accent, "ui", "accent_fg", "ui", "accent_bg")
+	bar := m.styles.Status
+	palette := m.styles.Accent
 	// A warning run, such as a Restricted or Blocked workspace-trust pill, keeps the
 	// bar's fill and takes the theme's warning foreground, as Fresh paints the trust
 	// pill with its WARNING role.
 	warning := bar
-	if fg := style.Cell(m.styles.DiagWarning).FG; fg != nil {
+	if fg := m.styles.DiagWarning.FG; fg != nil {
 		warning.FG = fg
 		warning.FGKey = style.KeyIDFor("diagnostic", "warning_fg")
 	}
@@ -3054,9 +3054,9 @@ func (m *Model) paintStatus(g *grid.Grid, l frame.Layout) {
 	// same label text, which now names the real foreground program when the poll saw
 	// one, in the theme's status_error_indicator_hover_fg on ..._hover_bg.
 	restart := bar
-	if fg := style.Cell(m.styles.DiagError).FG; fg != nil {
+	if fg := m.styles.DiagError.FG; fg != nil {
 		restart.FG, restart.Bold = fg, true
-	} else if fg := style.Cell(m.styles.DiagWarning).FG; fg != nil {
+	} else if fg := m.styles.DiagWarning.FG; fg != nil {
 		restart.FG, restart.Bold = fg, true
 	}
 	g.Fill(0, g.Width(), l.StatusY, bar)

@@ -10,7 +10,6 @@ import (
 	"github.com/tbxark/gvim/buffer"
 	"github.com/tbxark/gvim/internal/tui/list"
 	"github.com/tbxark/gvim/internal/tui/palette"
-	"github.com/tbxark/gvim/internal/tui/style"
 	"github.com/tbxark/gvim/syntax"
 	"github.com/tbxark/gvim/theme"
 )
@@ -206,7 +205,7 @@ func TestThemeOverridesLayerUnderTheStyles(t *testing.T) {
 		t.Fatalf("SetThemeOverrides error = %v", err)
 	}
 	// The editor style background is the override.
-	if got, want := style.Cell(m.styles.Editor).BG, color.Color(color.RGBA{R: 0x11, G: 0x22, B: 0x33, A: 0xFF}); got != want {
+	if got, want := m.styles.Editor.BG, color.Color(color.RGBA{R: 0x11, G: 0x22, B: 0x33, A: 0xFF}); got != want {
 		t.Errorf("editor bg = %v, want the override %v", got, want)
 	}
 	if m.ThemeOverrides()["editor.bg"] != "#112233" {

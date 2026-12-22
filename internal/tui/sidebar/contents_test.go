@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/tbxark/gvim/internal/tui/grid"
 	"github.com/tbxark/gvim/internal/tui/icons"
@@ -296,12 +296,12 @@ func TestContentsDrawSelectionWithoutFocus(t *testing.T) {
 
 	// The selection is still visible: the row carries the selection background
 	// whether or not the section has the keyboard.
-	styles := style.Styles{Selection: lipgloss.NewStyle().Background(lipgloss.Color("4"))}
+	styles := style.Styles{Selection: grid.Style{BG: ansi.BasicColor(4)}}
 	c2 := scanContents(t, DefaultSettings(), "# Root\n## Child")
 	c2.Follow(0, 0, true)
 	g2 := grid.New(20, 8)
 	c2.Draw(g2, 0, 20, Section{Kind: KindContents, HeaderY: 1, BodyTop: 2, BodyBottom: 5}, icons.Plain, styles)
-	if got, want := g2.At(5, 2).Style.BG, style.Cell(styles.Selection).BG; got != want {
+	if got, want := g2.At(5, 2).Style.BG, styles.Selection.BG; got != want {
 		t.Errorf("selected row BG = %v, want the selection colour %v", got, want)
 	}
 }
