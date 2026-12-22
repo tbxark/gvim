@@ -80,6 +80,20 @@ Goldmark v2 已有稳定版（实测 v2.2.1），早期文档中“发布早期�
 - **中文高亮：** 库返回字节位置（`[11 14]`），现有实现返回 rune 位置（`[7 8]`），需要额外转换。
 - **产品要求：** [fuzzy](../fuzzy/fuzzy.go) 的包文档承诺与 Fresh 排序完全一致，这是移植的要求。
 
+## 不建议再动的项
+
+以下几项已经实测或核对过依赖图，结论是维持现状。以后若前提变化（比如库补上了缺的能力、性能改善，或者产品不再要求与 Fresh 一致），可以按下面的原因重新评估。
+
+| 项 | 不动的原因 | 何时值得重看 |
+| --- | --- | --- |
+| C · 用 Goldmark v2 解析 Markdown | 1 MiB 文档上慢约 44 倍（195 ms 对 4.5 ms），而 `ScanDoc` 在绘制路径上，每次重绘都要付这个代价；它整篇解析，与按窗口的增量高亮冲突；不加扩展时会把文首元数据里的 `# xxx` 当成标题 | 大纲改成后台异步扫描、不在绘制路径上时 |
+| `outline` 补 CommonMark 规则（引用、列表里的标题，HTML 块） | 已决定不补：补规则会让扫描变复杂、变慢，而扫描同样在绘制路径上 | 有用户报告目录缺标题或误判时，在 `outline` 里按需补规则，比换库便宜 |
+| E · 用 sahilm/fuzzy 做模糊匹配 | 多词查询（`theme ed`、`sp fit`）返回 0 结果；首位只有 5/10 一致，排名并不更好；返回字节位置，中文高亮要另做转换；`fuzzy` 包承诺与 Fresh 的排序完全一致，这是移植的要求 | 产品决定不再与 Fresh 排序保持一致时 |
+| 文件树的 gitignore 换成库 | 以 git 为准的 41 个路径中，现有实现全对，go-git 错 1 个、sabhiram 错 2 个；go-git 为这一个包要多引入 5 个模块；sabhiram 自 2021 年后未更新，也不支持子目录 `.gitignore` 的作用域 | 现有实现出现与 git 不一致的 bug，而某个库在同一组用例上全对时 |
+| 文件树的通配符改用 doublestar | doublestar 只管路径匹配，不懂否定、目录作用域、尾部斜杠这些 gitignore 规则，替换后仍要保留这层手写逻辑，省不了代码 | 同上 |
+| 从 `go.mod` 彻底移除 Lip Gloss | gvim 自己的代码已不再导入它，但 `internal/tui/dialog` 用的 `bubbles/v2/textinput` 依赖它（`go mod why -m charm.land/lipgloss/v2`），只能是 `// indirect` | 不再使用 bubbles 的 `textinput` 时 |
+| 从 `go.mod` 彻底移除 uniseg | gvim 自己的代码已不再导入它，但 `internal/terminal` 用的 `charmbracelet/ultraviolet` 依赖它，只能是 `// indirect` | 同上，上游不再依赖它时 |
+
 ## 交付检查
 
 每项独立验证。以下命令从仓库根目录运行。修改依赖时先执行 `go mod tidy` 并检查 `go.mod` 和 `go.sum` 的差异。
