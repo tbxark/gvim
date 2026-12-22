@@ -16,7 +16,6 @@ import (
 
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/rivo/uniseg"
 
 	"github.com/tbxark/gvim/config"
 	"github.com/tbxark/gvim/internal/configview"
@@ -299,9 +298,10 @@ func (p *previewPrinter) line(line string, spans []syntax.Span, number int) erro
 // Clip before adding SGR escapes so token boundaries cannot split a grapheme
 // during width measurement. A tab can contribute some of its display spaces.
 func clipPreviewLine(line string, width int, tabs string) (prefix, tail string) {
-	remaining, state := line, -1
+	remaining := line
 	for len(remaining) > 0 {
-		cluster, next, cells, nextState := uniseg.FirstGraphemeClusterInString(remaining, state)
+		cluster, cells := ansi.FirstGraphemeCluster(remaining, ansi.GraphemeWidth)
+		next := remaining[len(cluster):]
 		if cluster == "\t" {
 			cells = len(tabs)
 			if cells > width {
@@ -312,7 +312,7 @@ func clipPreviewLine(line string, width int, tabs string) (prefix, tail string) 
 			return line[:len(line)-len(remaining)], ""
 		}
 		width -= cells
-		remaining, state = next, nextState
+		remaining = next
 	}
 	return line, ""
 }

@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/rivo/uniseg"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/tbxark/gvim/buffer"
 )
@@ -14,10 +14,10 @@ import (
 func refCellColumn(line string, col, tab int) int {
 	cells, n := 0, 0
 	for rest := line; rest != "" && n < col; {
-		cluster, tail, w, _ := uniseg.FirstGraphemeClusterInString(rest, -1)
+		cluster, w := ansi.FirstGraphemeCluster(rest, ansi.GraphemeWidth)
 		cells += document.ClusterCells(cluster, w, cells, tab)
 		n += len([]rune(cluster))
-		rest = tail
+		rest = rest[len(cluster):]
 	}
 	return cells
 }
@@ -26,10 +26,10 @@ func refCellColumn(line string, col, tab int) int {
 func refColAtCell(line string, target, tab int) int {
 	cells, col := 0, 0
 	for rest := line; rest != "" && cells < target; {
-		cluster, tail, w, _ := uniseg.FirstGraphemeClusterInString(rest, -1)
+		cluster, w := ansi.FirstGraphemeCluster(rest, ansi.GraphemeWidth)
 		cells += document.ClusterCells(cluster, w, cells, tab)
 		col += len([]rune(cluster))
-		rest = tail
+		rest = rest[len(cluster):]
 	}
 	return col
 }

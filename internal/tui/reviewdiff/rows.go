@@ -7,7 +7,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/charmbracelet/x/ansi"
-	"github.com/rivo/uniseg"
 
 	"github.com/tbxark/gvim/diff"
 	"github.com/tbxark/gvim/internal/tui/textsafe"
@@ -503,9 +502,9 @@ func wrapLineBytes(s string, width, tabSize int) []ByteRange {
 	col := 0
 	bytePos := 0
 	rest := s
-	state := -1
 	for len(rest) > 0 {
-		cluster, next, _, nextState := uniseg.FirstGraphemeClusterInString(rest, state)
+		cluster, _ := ansi.FirstGraphemeCluster(rest, ansi.GraphemeWidth)
+		next := rest[len(cluster):]
 		cw := clusterWidth(cluster, col, tabSize)
 		if col > 0 && col+cw > width {
 			out = append(out, ByteRange{Start: segStart, End: bytePos})
@@ -516,7 +515,6 @@ func wrapLineBytes(s string, width, tabSize int) []ByteRange {
 		col += cw
 		bytePos += len(cluster)
 		rest = next
-		state = nextState
 	}
 	out = append(out, ByteRange{Start: segStart, End: len(s)})
 	return out

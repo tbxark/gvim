@@ -38,7 +38,7 @@ func ColAtCell(b *buffer.Buffer, line, target, tab int) int {
 }
 
 // clusterCells is the width of cluster when it starts at display column cells.
-// w is the width uniseg measured, which gives a tab none.
+// w is the width x/ansi measured, which gives a tab none.
 func ClusterCells(cluster string, w, cells, tab int) int {
 	if cluster == "\t" {
 		tab = max(tab, 1)

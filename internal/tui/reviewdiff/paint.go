@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/x/ansi"
-	"github.com/rivo/uniseg"
 
 	"github.com/tbxark/gvim/internal/tui/grid"
 	"github.com/tbxark/gvim/internal/tui/icons"
@@ -970,9 +969,9 @@ func (m *Model) paintCodeSegment(
 	col := 0 // display column within this segment
 	bytePos := startByte
 	rest := line[startByte:endByte]
-	state := -1
 	for len(rest) > 0 {
-		cluster, next, _, nextState := uniseg.FirstGraphemeClusterInString(rest, state)
+		cluster, _ := ansi.FirstGraphemeCluster(rest, ansi.GraphemeWidth)
+		next := rest[len(cluster):]
 		cw := clusterWidth(cluster, col, tabSize)
 
 		// Resolve syntax style at bytePos.
@@ -1040,7 +1039,6 @@ func (m *Model) paintCodeSegment(
 		col += cw
 		bytePos += len(cluster)
 		rest = next
-		state = nextState
 	}
 }
 

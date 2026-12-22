@@ -4,7 +4,6 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/x/ansi"
-	"github.com/rivo/uniseg"
 )
 
 const ellipsis = "…"
@@ -170,7 +169,8 @@ func WrapWords(s string, width int) []string {
 						cur = ""
 						continue
 					}
-					head, word, _, _ = uniseg.FirstGraphemeClusterInString(word, -1)
+					head, _ = ansi.FirstGraphemeCluster(word, ansi.GraphemeWidth)
+					word = word[len(head):]
 					rows = append(rows, head)
 					continue
 				}

@@ -1,9 +1,10 @@
 package document
 
 import (
-	"github.com/rivo/uniseg"
-	"github.com/tbxark/gvim/buffer"
 	"unicode/utf8"
+
+	"github.com/charmbracelet/x/ansi"
+	"github.com/tbxark/gvim/buffer"
 )
 
 // walkChunk is how many runes of a line a clusterWalker reads at once. A motion on a
@@ -64,12 +65,14 @@ func (w *clusterWalker) Next() (cluster string, runes, width int, ok bool) {
 	if w.Text == "" {
 		return "", 0, 0, false
 	}
-	cluster, tail, width, _ := uniseg.FirstGraphemeClusterInString(w.Text, -1)
+	cluster, width = ansi.FirstGraphemeCluster(w.Text, ansi.GraphemeWidth)
+	tail := w.Text[len(cluster):]
 	if tail == "" && w.Col+utf8.RuneCountInString(cluster) < w.N {
 		// The chunk ends inside the cluster, or just before a mark that joins it. Read on
 		// from the start of the cluster.
 		w.Text = w.B.LineSlice(w.Line, w.Col, WalkChunk+utf8.RuneCountInString(cluster))
-		cluster, tail, width, _ = uniseg.FirstGraphemeClusterInString(w.Text, -1)
+		cluster, width = ansi.FirstGraphemeCluster(w.Text, ansi.GraphemeWidth)
+		tail = w.Text[len(cluster):]
 	}
 	runes = utf8.RuneCountInString(cluster)
 	w.Text = tail

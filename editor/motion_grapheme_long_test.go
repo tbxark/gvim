@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/rivo/uniseg"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/tbxark/gvim/buffer"
 )
@@ -16,10 +16,10 @@ func refBoundaries(text string) []int {
 	out := []int{0}
 	n := 0
 	for rest := text; rest != ""; {
-		cluster, tail, _, _ := uniseg.FirstGraphemeClusterInString(rest, -1)
+		cluster, _ := ansi.FirstGraphemeCluster(rest, ansi.GraphemeWidth)
 		n += len([]rune(cluster))
 		out = append(out, n)
-		rest = tail
+		rest = rest[len(cluster):]
 	}
 	return out
 }

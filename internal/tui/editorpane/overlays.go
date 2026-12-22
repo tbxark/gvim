@@ -7,7 +7,6 @@ import (
 	"unicode"
 
 	"github.com/charmbracelet/x/ansi"
-	"github.com/rivo/uniseg"
 
 	"github.com/tbxark/gvim/internal/tui/grid"
 )
@@ -285,7 +284,7 @@ func (f frame) replaceCell(raw []rune, cells []cell, r Replacement) {
 func fitLabel(label string, w int) string {
 	g := ""
 	if label != "" {
-		g, _, _, _ = uniseg.FirstGraphemeClusterInString(label, -1)
+		g, _ = ansi.FirstGraphemeCluster(label, ansi.GraphemeWidth)
 		g = strings.Map(func(r rune) rune {
 			if unicode.IsControl(r) {
 				return -1
