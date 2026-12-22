@@ -32,6 +32,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/tbxark/gvim/atomicfile"
 	"github.com/tbxark/gvim/config"
 	"github.com/tbxark/gvim/session"
 )
@@ -684,47 +685,18 @@ func readWorkspaceFile(path string) (WorkspaceFile, error) {
 	return file, nil
 }
 
-// writeWorkspaceFile writes one registry file atomically: a temp file in the same
-// directory (0600), write, fsync, close, rename over the target, then fsync the directory.
-// A reader sees the old file or the new one, never a partial one.
+// writeWorkspaceFile writes one registry file through atomicfile (a new file is 0600),
+// then fsyncs the directory. A reader sees the old file or the new one, never a partial one.
 func writeWorkspaceFile(path string, file WorkspaceFile) error {
-	dir := filepath.Dir(path)
-	tmp, err := os.CreateTemp(dir, ".workspace-*.tmp")
-	if err != nil {
-		return fmt.Errorf("workspace: write %s: %w", path, err)
-	}
-	tmpName := tmp.Name()
-	cleanup := func() {
-		_ = tmp.Close()
-		_ = os.Remove(tmpName)
-	}
-	if err := tmp.Chmod(0o600); err != nil {
-		cleanup()
-		return fmt.Errorf("workspace: write %s: %w", path, err)
-	}
 	data, err := json.MarshalIndent(file, "", "  ")
 	if err != nil {
-		cleanup()
 		return fmt.Errorf("workspace: encode: %w", err)
 	}
 	data = append(data, '\n')
-	if _, err := tmp.Write(data); err != nil {
-		cleanup()
+	if _, err := atomicfile.WriteFileMode(path, data, 0o600); err != nil {
 		return fmt.Errorf("workspace: write %s: %w", path, err)
 	}
-	if err := tmp.Sync(); err != nil {
-		cleanup()
-		return fmt.Errorf("workspace: sync %s: %w", path, err)
-	}
-	if err := tmp.Close(); err != nil {
-		_ = os.Remove(tmpName)
-		return fmt.Errorf("workspace: close %s: %w", path, err)
-	}
-	if err := os.Rename(tmpName, path); err != nil {
-		_ = os.Remove(tmpName)
-		return fmt.Errorf("workspace: rename %s: %w", path, err)
-	}
-	if d, err := os.Open(dir); err == nil {
+	if d, err := os.Open(filepath.Dir(path)); err == nil {
 		_ = d.Sync()
 		_ = d.Close()
 	}

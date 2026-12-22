@@ -301,8 +301,8 @@ func TestNaturalCompare(t *testing.T) {
 		{"same", "same", 0},
 	}
 	for _, tc := range tests {
-		if got := naturalCompare(tc.a, tc.b); sign(got) != tc.want {
-			t.Errorf("naturalCompare(%q, %q) = %d, want sign %d", tc.a, tc.b, got, tc.want)
+		if got := NaturalCompare(tc.a, tc.b); sign(got) != tc.want {
+			t.Errorf("NaturalCompare(%q, %q) = %d, want sign %d", tc.a, tc.b, got, tc.want)
 		}
 	}
 }

@@ -22,10 +22,11 @@ import (
 	"os"
 	"path/filepath"
 	"runtime/debug"
-	"slices"
-	"strconv"
 	"strings"
 	"time"
+
+	"github.com/hashicorp/go-version"
+	"github.com/tbxark/gvim/atomicfile"
 )
 
 const (
@@ -218,7 +219,7 @@ func (c *Checker) Check(ctx context.Context) (*Release, error) {
 	if strings.TrimSpace(c.Current) == "" {
 		return nil, nil
 	}
-	if _, _, err := parseVersion(c.Current); err != nil {
+	if _, err := parseVersion(c.Current); err != nil {
 		return nil, fmt.Errorf("update check: the build version %q: %w", c.Current, err)
 	}
 	feed, err := ValidateURL(c.URL)
@@ -233,7 +234,7 @@ func (c *Checker) Check(ctx context.Context) (*Release, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, _, err := parseVersion(latest); err != nil {
+	if _, err := parseVersion(latest); err != nil {
 		return nil, fmt.Errorf("update check: the feed version %q: %w", latest, err)
 	}
 	if Compare(latest, c.Current) <= 0 {
@@ -331,19 +332,7 @@ func (c *Checker) stamp(latest, page string) {
 	if err != nil {
 		return
 	}
-	tmp, err := os.CreateTemp(dir, ".update-check-*.tmp")
-	if err != nil {
-		return
-	}
-	_, werr := tmp.Write(data)
-	cerr := tmp.Close()
-	if werr != nil || cerr != nil {
-		_ = os.Remove(tmp.Name())
-		return
-	}
-	if err := os.Rename(tmp.Name(), c.StampPath); err != nil {
-		_ = os.Remove(tmp.Name())
-	}
+	_, _ = atomicfile.WriteFileMode(c.StampPath, data, 0o600)
 }
 
 func (c *Checker) now() time.Time {
@@ -361,109 +350,30 @@ func (c *Checker) interval() time.Duration {
 }
 
 // Compare orders two version strings: -1 when a is older, 0 when they are the
-// same release, 1 when a is newer. Versions are "MAJOR[.MINOR[.PATCH...]]" with
-// an optional "-PRERELEASE" and "+BUILD" suffix; a leading "v" is ignored. A
-// release is newer than its prereleases, and a missing part counts as zero, so
-// "1.2" equals "1.2.0". A prerelease compares part by part: numeric parts
-// numerically and before alphanumeric ones. An unparsable version sorts as
-// older than any parsable one, which keeps a development build quiet.
+// same release, 1 when a is newer. Versions are parsed by hashicorp/go-version:
+// "MAJOR[.MINOR[.PATCH...]]" with an optional "-PRERELEASE" and "+BUILD" suffix
+// and an optional leading "v". A release is newer than its prereleases, and a
+// missing part counts as zero, so "1.2" equals "1.2.0". An unparsable version
+// sorts as older than any parsable one, which keeps a development build quiet.
 func Compare(a, b string) int {
-	an, ap, aerr := parseVersion(a)
-	bn, bp, berr := parseVersion(b)
-	if aerr != nil || berr != nil {
-		switch {
-		case aerr != nil && berr != nil:
-			return 0
-		case aerr != nil:
-			return -1
-		default:
-			return 1
-		}
-	}
-	for i := 0; i < len(an) || i < len(bn); i++ {
-		var x, y int
-		if i < len(an) {
-			x = an[i]
-		}
-		if i < len(bn) {
-			y = bn[i]
-		}
-		if x != y {
-			if x < y {
-				return -1
-			}
-			return 1
-		}
-	}
-	if len(ap) == 0 && len(bp) == 0 {
+	av, aerr := parseVersion(a)
+	bv, berr := parseVersion(b)
+	switch {
+	case aerr != nil && berr != nil:
 		return 0
-	}
-	if len(ap) == 0 {
+	case aerr != nil:
+		return -1
+	case berr != nil:
 		return 1
 	}
-	if len(bp) == 0 {
-		return -1
-	}
-	for i := 0; i < len(ap) || i < len(bp); i++ {
-		if i >= len(ap) {
-			return -1
-		}
-		if i >= len(bp) {
-			return 1
-		}
-		x, y := ap[i], bp[i]
-		xn, xerr := strconv.Atoi(x)
-		yn, yerr := strconv.Atoi(y)
-		switch {
-		case xerr == nil && yerr == nil:
-			if xn != yn {
-				if xn < yn {
-					return -1
-				}
-				return 1
-			}
-		case xerr == nil:
-			return -1
-		case yerr == nil:
-			return 1
-		default:
-			if x != y {
-				if x < y {
-					return -1
-				}
-				return 1
-			}
-		}
-	}
-	return 0
+	return av.Compare(bv)
 }
 
-// parseVersion splits a version into its numeric parts and its prerelease parts.
-func parseVersion(s string) (nums []int, pre []string, err error) {
+// parseVersion parses a release version, with an upper-case "V" prefix read as "v".
+func parseVersion(s string) (*version.Version, error) {
 	v := strings.TrimSpace(s)
-	v = strings.TrimPrefix(strings.TrimPrefix(v, "v"), "V")
-	if v == "" {
-		return nil, nil, errors.New("empty version")
+	if strings.HasPrefix(v, "V") {
+		v = "v" + v[1:]
 	}
-	if i := strings.IndexByte(v, '+'); i >= 0 {
-		v = v[:i]
-	}
-	if i := strings.IndexByte(v, '-'); i >= 0 {
-		pre = strings.Split(v[i+1:], ".")
-		v = v[:i]
-	}
-	if v == "" {
-		return nil, nil, fmt.Errorf("%q has no release number", s)
-	}
-	for part := range strings.SplitSeq(v, ".") {
-		n, convErr := strconv.Atoi(part)
-		if convErr != nil || n < 0 {
-			return nil, nil, fmt.Errorf("%q is not a version", s)
-		}
-		nums = append(nums, n)
-	}
-	if slices.Contains(pre, "") {
-		return nil, nil, fmt.Errorf("%q has an empty prerelease part", s)
-	}
-	return nums, pre, nil
+	return version.NewVersion(v)
 }

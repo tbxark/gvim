@@ -108,10 +108,14 @@ the widget and its geometry are package `internal/tui/sidebar`, and the root
 model (`internal/tui/markdown_toc.go`) owns the buffer lifecycle and the
 keyboard.
 
-**Heading scan** (`outline.Scan`): ATX headings (`#` to `######`, a closing
-`#` run stripped) and setext headings (a paragraph line underlined with `===`
-or `---`). Fenced code blocks are skipped, matched by their own character and
-length, so a `# comment` in a shell block is not a heading. Positions are line
+**Heading scan** (`outline.Scan`): the document is parsed as CommonMark by
+goldmark (`github.com/yuin/goldmark/v2`), so the rows are the ATX and setext
+headings a Markdown renderer shows, including those inside block quotes and list
+items. A `# comment` in fenced or indented code, an HTML block or an HTML comment
+is not a heading, and a heading with no text is left out. YAML front matter at
+the top is skipped first. A setext heading sits on the first line of its
+paragraph. This differs from Fresh's `markdown_toc.ts`, which scans line by line
+and skips only fenced code. Positions are line
 numbers (the editor jumps by line) and byte offsets (the fold state of a heading
 survives a rescan by byte). The scan is bounded to `outline.MaxScanBytes`
 (1 MiB, the same order as the editor's large-file threshold): a larger document

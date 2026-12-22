@@ -62,7 +62,7 @@ type Entry struct {
 }
 
 // ListDir returns the entries of dir in tree display order: directories first,
-// then names in natural, case-insensitive order (see naturalCompare). It is the
+// then names in natural, case-insensitive order (see NaturalCompare). It is the
 // listing the tree uses, without the tree's loading state, so a file browser can
 // share it. An entry named GitDirName is never returned, not even with ShowHidden.
 func ListDir(dir string, opts ListOptions) ([]Entry, error) {

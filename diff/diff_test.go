@@ -112,6 +112,26 @@ func lcs(a, b []string) int {
 	return dp[0][0]
 }
 
+// Changes past the depth of go-udiff's search stay separate hunks: Lines compares
+// the run the search leaves in the middle again.
+func TestLinesManyScatteredChanges(t *testing.T) {
+	t.Parallel()
+	const n = 2000
+	a := make([]string, n)
+	for i := range a {
+		a[i] = strconv.Itoa(i)
+	}
+	b := slices.Clone(a)
+	var want []Hunk
+	for i := 0; i < n; i += 10 {
+		b[i] = "changed " + a[i]
+		want = append(want, Hunk{Kind: Change, OldStart: i, OldLines: 1, NewStart: i, NewLines: 1})
+	}
+	if got := Lines(a, b); !slices.Equal(got, want) {
+		t.Fatalf("Lines = %d hunks %v, want %d one-line changes", len(got), got, len(want))
+	}
+}
+
 // Lines past the first 1.1 million distinct ones are compared as well.
 func TestLinesManyDistinctLines(t *testing.T) {
 	t.Parallel()

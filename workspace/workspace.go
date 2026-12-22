@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"syscall"
 
+	"github.com/tbxark/gvim/atomicfile"
 	"github.com/tbxark/gvim/config"
 )
 
@@ -166,8 +167,8 @@ func remember(r Root) error {
 	return write(path, roots)
 }
 
-// write replaces the file at path with roots. It writes a temporary file in
-// the same directory and renames it, so a crash cannot leave a partial list.
+// write replaces the file at path with roots through atomicfile, so a crash
+// cannot leave a partial list. A new file is private to the user (0600).
 func write(path string, roots []string) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -178,20 +179,6 @@ func write(path string, roots []string) error {
 		return err
 	}
 	data = append(data, '\n')
-	tmp, err := os.CreateTemp(dir, ".recent-*.json")
-	if err != nil {
-		return err
-	}
-	_, werr := tmp.Write(data)
-	serr := tmp.Sync()
-	cerr := tmp.Close()
-	if err := errors.Join(werr, serr, cerr); err != nil {
-		_ = os.Remove(tmp.Name())
-		return err
-	}
-	if err := os.Rename(tmp.Name(), path); err != nil {
-		_ = os.Remove(tmp.Name())
-		return err
-	}
-	return nil
+	_, err = atomicfile.WriteFileMode(path, data, 0o600)
+	return err
 }

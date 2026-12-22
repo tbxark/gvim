@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/tbxark/gvim/atomicfile"
 	"github.com/tbxark/gvim/fsops"
 	"github.com/tbxark/gvim/plugin/hostos"
 	"github.com/tbxark/gvim/pluginapi"
@@ -265,42 +266,23 @@ func (o *pluginOS) WriteFile(ctx context.Context, path string, data []byte, wo h
 		}
 		return mapErr(errors.Join(err, f.Close()), p)
 	}
-	// Atomic: a temporary file in the same directory, then rename over the target. A
-	// symbolic link is written through, not replaced.
-	target := p
-	if resolved, err := filepath.EvalSymlinks(p); err == nil {
-		target = resolved
-	} else if li, lerr := os.Lstat(p); lerr == nil && li.Mode()&fs.ModeSymlink != 0 {
-		// A dangling link has no file to replace, and renaming over it would replace the
-		// link itself: refuse.
-		return pluginapi.Errf(pluginapi.CodeIO, "%s: a dangling symbolic link cannot be replaced atomically", p)
+	// Atomic: atomicfile writes a temporary file in the same directory and renames it
+	// over the target. A symbolic link is written through, not replaced.
+	if _, err := filepath.EvalSymlinks(p); err != nil {
+		if li, lerr := os.Lstat(p); lerr == nil && li.Mode()&fs.ModeSymlink != 0 {
+			// A dangling link has no file to replace, and renaming over it would replace the
+			// link itself: refuse.
+			return pluginapi.Errf(pluginapi.CodeIO, "%s: a dangling symbolic link cannot be replaced atomically", p)
+		}
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(target), ".gvim-*.tmp")
-	if err != nil {
+	if _, err := atomicfile.WriteFileMode(p, data, mode); err != nil {
 		return mapErr(ontarget(err, p), p)
 	}
-	name := tmp.Name()
-	fail := func(err error) error {
-		_ = tmp.Close()
-		_ = os.Remove(name)
-		return mapErr(ontarget(err, p), p)
-	}
-	if _, err := tmp.Write(data); err != nil {
-		return fail(err)
-	}
-	if err := tmp.Chmod(mode); err != nil && goruntime.GOOS != "windows" {
-		return fail(err)
-	}
-	if err := tmp.Sync(); err != nil {
-		return fail(err)
-	}
-	if err := tmp.Close(); err != nil {
-		_ = os.Remove(name)
-		return mapErr(ontarget(err, p), p)
-	}
-	if err := os.Rename(name, target); err != nil {
-		_ = os.Remove(name)
-		return mapErr(ontarget(err, p), p)
+	// atomicfile keeps an existing file's mode; a mode the plugin asked for still wins.
+	if wo.Mode.Perm() != 0 && serr == nil && goruntime.GOOS != "windows" {
+		if err := os.Chmod(p, mode); err != nil {
+			return mapErr(ontarget(err, p), p)
+		}
 	}
 	return nil
 }

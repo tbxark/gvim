@@ -3,20 +3,20 @@
 // IO and holds no display state, so it can be tested directly and read from a
 // Bubble Tea update without importing the UI tree.
 //
-// The scan reads two heading forms, both of which an outline lists:
-//
-//   - ATX headings, a run of one to six "#" followed by a space and the text;
-//   - setext headings, a paragraph line underlined with "===" (level 1) or
-//     "---" (level 2).
-//
-// It skips fenced code blocks: a "# comment" inside a shell block is code, not
-// a heading. Fences are matched by their own character and length, so a line
-// of three backticks inside a tilde fence is content.
+// The text is parsed as CommonMark by goldmark, so the outline lists the ATX
+// ("# Title") and setext (a paragraph underlined with "===" or "---") headings
+// a Markdown renderer shows, including those inside block quotes and list
+// items, and none of the "#" lines in fenced or indented code, HTML blocks or
+// comments. YAML front matter at the top of the document is skipped first.
 package outline
 
 import (
+	"sort"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/yuin/goldmark/v2/ast"
+	"github.com/yuin/goldmark/v2/parser"
 )
 
 // MaxScanBytes is the most Markdown one scan reads. A larger document is not
@@ -94,39 +94,8 @@ func Scan(lines []string) []Heading {
 		offset = ends[i] + 1 // the newline a split consumed
 	}
 
-	inFence, fenceChar, fenceLen := false, byte(0), 0
-	body := frontMatterEnd(lines) + 1
-	for i, raw := range lines {
-		line := strings.TrimSuffix(raw, "\r")
-		if i < body {
-			continue // YAML front matter: its "---" fences are not setext underlines
-		}
-		if inFence {
-			if closesFence(line, fenceChar, fenceLen) {
-				inFence = false
-			}
-			continue
-		}
-		if char, n, ok := openFence(line); ok {
-			inFence, fenceChar, fenceLen = true, char, n
-			continue
-		}
-		if level, title, ok := atxHeading(line); ok {
-			heads = append(heads, Heading{Byte: starts[i], Line: i, Level: level, Title: title})
-			continue
-		}
-		// A setext heading is written as its text line followed by an
-		// underline, so it is found at the underline, one line after its text.
-		// The text line must be in the body too: the line closing front matter is not one.
-		if i > body {
-			prev := strings.TrimSuffix(lines[i-1], "\r")
-			if level, ok := setextUnderline(line); ok && setextText(prev) {
-				if n := len(heads); n > 0 && heads[n-1].Line == i-1 {
-					continue // the line above is an ATX heading, not a paragraph
-				}
-				heads = append(heads, Heading{Byte: starts[i-1], Line: i - 1, Level: level, Title: clipTitle(strings.TrimSpace(prev))})
-			}
-		}
+	if body := frontMatterEnd(lines) + 1; body < len(lines) {
+		heads = parseHeadings(lines[body:], starts, body, heads)
 	}
 
 	for i := range heads {
@@ -169,146 +138,33 @@ func ScanDoc(doc Lines, maxBytes int) (headings []Heading, complete bool) {
 	return Scan(lines), true
 }
 
-// atxHeading returns the level and the title of an ATX heading line, or false
-// when the line is not one. A heading is up to three spaces, one to six "#",
-// whitespace, and a non-empty text; an optional closing run of "#" is stripped
-// when a space precedes it ("## Title ##" is "Title", "## C#" is "C#").
-func atxHeading(line string) (level int, title string, ok bool) {
-	line = strings.TrimSuffix(line, "\r")
-	i := 0
-	for i < len(line) && i < 3 && line[i] == ' ' {
-		i++
-	}
-	start := i
-	for i < len(line) && line[i] == '#' {
-		i++
-	}
-	level = i - start
-	if level < 1 || level > 6 {
-		return 0, "", false
-	}
-	if i >= len(line) || (line[i] != ' ' && line[i] != '	') {
-		return 0, "", false
-	}
-	title = strings.TrimSpace(line[i:])
-	if title == "" {
-		return 0, "", false
-	}
-	// A closing run counts only after whitespace, and not when it is the whole
-	// title (the title was required to be non-empty above).
-	trimmed := strings.TrimRight(title, " 	")
-	hashes := len(trimmed) - len(strings.TrimRight(trimmed, "#"))
-	if hashes > 0 && hashes < len(trimmed) {
-		if before := trimmed[len(trimmed)-hashes-1]; before == ' ' || before == '	' {
-			title = strings.TrimSpace(trimmed[:len(trimmed)-hashes])
+// parseHeadings appends the headings goldmark finds in body, the lines from
+// line first on, to heads. starts holds the byte offset of every line of the
+// whole document. A heading without text is left out: it has nothing to list.
+func parseHeadings(body []string, starts []int, first int, heads []Heading) []Heading {
+	src := []byte(strings.Join(body, "\n"))
+	base := starts[first]
+	_ = ast.Walk(parser.New().Parse(src), func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+		h, ok := n.(*ast.Heading)
+		if !ok || !entering {
+			return ast.WalkContinue, nil
 		}
-	}
-	if title == "" {
-		return 0, "", false
-	}
-	return level, clipTitle(title), true
-}
-
-// setextUnderline reports the level an underline line gives its text: 1 for a
-// run of "=", 2 for a run of "-". Up to three spaces may precede it and
-// trailing white space is allowed.
-func setextUnderline(line string) (level int, ok bool) {
-	line = strings.TrimSuffix(line, "\r")
-	i := 0
-	for i < len(line) && i < 3 && line[i] == ' ' {
-		i++
-	}
-	if i >= len(line) {
-		return 0, false
-	}
-	char := line[i]
-	if char != '=' && char != '-' {
-		return 0, false
-	}
-	for i < len(line) && line[i] == char {
-		i++
-	}
-	if strings.TrimSpace(line[i:]) != "" {
-		return 0, false
-	}
-	if char == '=' {
-		return 1, true
-	}
-	return 2, true
-}
-
-// setextText reports whether line can be the text of a setext heading: a
-// paragraph line, not blank, not a heading or a fence, and not a block marker
-// that a following rule line would be read as a break of.
-func setextText(line string) bool {
-	if strings.TrimSpace(line) == "" {
-		return false
-	}
-	if _, _, ok := atxHeading(line); ok {
-		return false
-	}
-	if _, _, ok := openFence(line); ok {
-		return false
-	}
-	if _, ok := setextUnderline(line); ok {
-		return false
-	}
-	trimmed := strings.TrimLeft(line, " 	")
-	switch {
-	case strings.HasPrefix(trimmed, ">"), strings.HasPrefix(trimmed, "- "),
-		strings.HasPrefix(trimmed, "* "), strings.HasPrefix(trimmed, "+ "),
-		strings.HasPrefix(trimmed, "|"):
-		return false
-	}
-	// An ordered list item: "1. text" or "1) text".
-	digits := 0
-	for digits < len(trimmed) && trimmed[digits] >= '0' && trimmed[digits] <= '9' {
-		digits++
-	}
-	if digits > 0 && digits < len(trimmed) && (trimmed[digits] == '.' || trimmed[digits] == ')') && digits+1 < len(trimmed) && trimmed[digits+1] == ' ' {
-		return false
-	}
-	return true
-}
-
-// openFence reports a fence opener: up to three spaces, then at least three
-// backticks or tildes. It returns the fence character and its length.
-func openFence(line string) (char byte, n int, ok bool) {
-	i := 0
-	for i < len(line) && i < 3 && line[i] == ' ' {
-		i++
-	}
-	if i >= len(line) || (line[i] != '`' && line[i] != '~') {
-		return 0, 0, false
-	}
-	char = line[i]
-	for i < len(line) && line[i] == char {
-		i++
-		n++
-	}
-	if n < 3 {
-		return 0, 0, false
-	}
-	// A backtick fence's info string may not contain a backtick.
-	if char == '`' && strings.ContainsRune(line[i:], '`') {
-		return 0, 0, false
-	}
-	return char, n, true
-}
-
-// closesFence reports whether line closes the fence char long n: up to three
-// spaces, at least n of the same character, and nothing else.
-func closesFence(line string, char byte, n int) bool {
-	i := 0
-	for i < len(line) && i < 3 && line[i] == ' ' {
-		i++
-	}
-	got := 0
-	for i < len(line) && line[i] == char {
-		i++
-		got++
-	}
-	return got >= n && strings.TrimSpace(line[i:]) == ""
+		var parts []string
+		for _, seg := range h.Source() {
+			if s := strings.TrimSpace(string(src[seg.Start:seg.Stop])); s != "" {
+				parts = append(parts, s)
+			}
+		}
+		if len(parts) == 0 || h.Pos() < 0 {
+			return ast.WalkSkipChildren, nil
+		}
+		// The line holding the heading's first byte: a setext heading starts at
+		// the first line of its paragraph.
+		line := sort.Search(len(starts), func(i int) bool { return starts[i] > base+h.Pos() }) - 1
+		heads = append(heads, Heading{Byte: starts[line], Line: line, Level: h.Level, Title: clipTitle(strings.Join(parts, " "))})
+		return ast.WalkSkipChildren, nil
+	})
+	return heads
 }
 
 // clipTitle cuts title to MaxTitleBytes at a rune boundary.

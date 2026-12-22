@@ -46,7 +46,7 @@
 #   R3  leaf packages import no module package: buffer, textlayout, diff,
 #       encoding, fuzzy, pluginapi, decorations, theme, fsops, gitstate, lsp,
 #       lsp/lsptest, atomicfile, shellcmd, config, explorer, keymap, i18n,
-#       plugin/bundled, plugin/pattern, outline, updatecheck, internal/agentdiscover,
+#       plugin/bundled, plugin/pattern, outline, internal/agentdiscover,
 #       internal/tui/textsafe. (lsp/manager sits above lsp and may import it.)
 #   R4  engine direction: document (the per-file model) imports only its leaf
 #       packages (buffer, search, syntax, textlayout, fold, diff, encoding,
@@ -56,10 +56,10 @@
 #       config; search must not import editor or document; syntax imports only
 #       theme among module packages; session imports only buffer, document and
 #       atomicfile; commands imports only fuzzy and keymap; workspace imports
-#       only config; trust imports only config and atomicfile; finder imports
+#       only config and atomicfile; trust imports only config and atomicfile; finder imports
 #       only explorer and fuzzy; authority imports only trust and plugin/hostos;
-#       env imports only config and trust; internal/daemon imports only config and
-#       session.
+#       env imports only config and trust; internal/daemon imports only config,
+#       session and atomicfile; updatecheck imports only atomicfile.
 #   R5  the TUI tree must not import internal/app, internal/cli, the plugin
 #       runtime, lsp, finder or fsops; a tui sub-package must not import its
 #       parent package (internal/tui).
@@ -177,7 +177,7 @@ while IFS=$'\t' read -r pkg imp; do
   if [ "$ours" = 1 ]; then
     # R3: leaf packages have no module dependency at all.
     case "$rel" in
-      buffer | textlayout | diff | encoding | fuzzy | pluginapi | decorations | theme | fsops | gitstate | lsp | lsp/lsptest | atomicfile | shellcmd | config | explorer | keymap | i18n | plugin/bundled | plugin/pattern | outline | updatecheck | internal/agentdiscover | internal/tui/textsafe)
+      buffer | textlayout | diff | encoding | fuzzy | pluginapi | decorations | theme | fsops | gitstate | lsp | lsp/lsptest | atomicfile | shellcmd | config | explorer | keymap | i18n | plugin/bundled | plugin/pattern | outline | internal/agentdiscover | internal/tui/textsafe)
         add R3 "$pkg" "$imp"
         ;;
     esac
@@ -208,7 +208,7 @@ while IFS=$'\t' read -r pkg imp; do
     if [ "$rel" = commands ] && [ "$irel" != fuzzy ] && [ "$irel" != keymap ]; then
       add R4 "$pkg" "$imp"
     fi
-    if [ "$rel" = workspace ] && [ "$irel" != config ]; then
+    if [ "$rel" = workspace ] && [ "$irel" != config ] && [ "$irel" != atomicfile ]; then
       add R4 "$pkg" "$imp"
     fi
     if [ "$rel" = finder ] && [ "$irel" != explorer ] && [ "$irel" != fuzzy ]; then
@@ -223,7 +223,10 @@ while IFS=$'\t' read -r pkg imp; do
     if [ "$rel" = env ] && [ "$irel" != config ] && [ "$irel" != trust ]; then
       add R4 "$pkg" "$imp"
     fi
-    if [ "$rel" = internal/daemon ] && [ "$irel" != config ] && [ "$irel" != session ]; then
+    if [ "$rel" = internal/daemon ] && [ "$irel" != config ] && [ "$irel" != session ] && [ "$irel" != atomicfile ]; then
+      add R4 "$pkg" "$imp"
+    fi
+    if [ "$rel" = updatecheck ] && [ "$irel" != atomicfile ]; then
       add R4 "$pkg" "$imp"
     fi
 

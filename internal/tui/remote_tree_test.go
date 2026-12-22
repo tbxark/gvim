@@ -155,6 +155,19 @@ func TestRemoteTreeNaturalOrder(t *testing.T) {
 	wantRemoteRows(t, tree, "r", "alpha", "Zoo", "chapter-2.md", "chapter-10.md")
 }
 
+// TestRemoteTreeBreaksNumericTiesLikeTheLocalTree checks equal numbers with
+// different spellings sort the shorter one first ("v1" before "v01"), as the local
+// tree does.
+func TestRemoteTreeBreaksNumericTiesLikeTheLocalTree(t *testing.T) {
+	loader := (&fakeRemoteLoader{}).set("/r",
+		RemoteDirEntry{Name: "v01.md"},
+		RemoteDirEntry{Name: "v1.md"},
+	)
+	tree := NewRemoteExplorerTree("/r", loader)
+	applyRemoteInitial(t, tree)
+	wantRemoteRows(t, tree, "r", "v1.md", "v01.md")
+}
+
 // TestRemoteTreeNeverListsGitDir checks the repository metadata directory has no
 // row even with Show Hidden Files on, as the local tree's listing drops it: it
 // is never cached, so it cannot be expanded.

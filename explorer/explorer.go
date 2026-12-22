@@ -713,14 +713,14 @@ func entryOrder(aDir bool, aName string, bDir bool, bName string) int {
 	case !aDir && bDir:
 		return 1
 	}
-	return naturalCompare(aName, bName)
+	return NaturalCompare(aName, bName)
 }
 
-// naturalCompare orders names the way Fresh's file tree does: runs of ASCII
+// NaturalCompare orders names the way Fresh's file tree does: runs of ASCII
 // digits compare by numeric value, and everything else compares with ASCII
 // letters folded to lower case. Among equal values, the shorter spelling sorts
 // first ("v1" before "v01"), matching GNU sort -V.
-func naturalCompare(a, b string) int {
+func NaturalCompare(a, b string) int {
 	i, j := 0, 0
 	for i < len(a) && j < len(b) {
 		ca, cb := a[i], b[j]

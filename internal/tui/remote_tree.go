@@ -233,45 +233,10 @@ func (t *RemoteExplorerTree) sortedChildrenLocked(n *remoteNode) []*remoteNode {
 		if out[i].isDir != out[j].isDir {
 			return out[i].isDir
 		}
-		return naturalLessRemote(out[i].name, out[j].name)
+		return explorer.NaturalCompare(out[i].name, out[j].name) < 0
 	})
 	return out
 }
-
-// naturalLessRemote compares names like the local tree: case-insensitive, with
-// digit runs compared numerically, so chapter-2 comes before chapter-10.
-func naturalLessRemote(a, b string) bool {
-	la, lb := strings.ToLower(a), strings.ToLower(b)
-	i, j := 0, 0
-	for i < len(la) && j < len(lb) {
-		if isDigitByte(la[i]) && isDigitByte(lb[j]) {
-			si, sj := i, j
-			for i < len(la) && isDigitByte(la[i]) {
-				i++
-			}
-			for j < len(lb) && isDigitByte(lb[j]) {
-				j++
-			}
-			na, nb := strings.TrimLeft(la[si:i], "0"), strings.TrimLeft(lb[sj:j], "0")
-			if len(na) != len(nb) {
-				return len(na) < len(nb)
-			}
-			if na != nb {
-				return na < nb
-			}
-			continue
-		}
-		if la[i] != lb[j] {
-			return la[i] < lb[j]
-		}
-		i++
-		j++
-	}
-	return len(la)-i < len(lb)-j
-}
-
-// isDigitByte reports whether b is an ASCII digit.
-func isDigitByte(b byte) bool { return b >= '0' && b <= '9' }
 
 // Selected returns the selected row, or the first row when none is selected.
 func (t *RemoteExplorerTree) Selected() (explorer.Row, bool) {

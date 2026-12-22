@@ -44,10 +44,9 @@ func TestScanHeadings(t *testing.T) {
 			text: "## Title ##\n## C#\n## ###\n",
 			want: []Heading{
 				{Line: 0, Level: 2, Title: "Title", EndLine: 0},
-				{Line: 1, Level: 2, Title: "C#", EndLine: 1},
-				// All hashes is content, as Fresh and the Lua plugin read it:
-				// the markers are only stripped when the run is a closing one.
-				{Line: 2, Level: 2, Title: "###", EndLine: 2},
+				// "## ###" is a heading with no text in CommonMark: there is
+				// nothing to list, so C#'s section runs to the end.
+				{Line: 1, Level: 2, Title: "C#", EndLine: 2},
 			},
 		},
 		{
@@ -121,6 +120,62 @@ func TestScanHeadings(t *testing.T) {
 				if w.Byte == 0 {
 					w.Byte = headingAt(lines, w.Line)
 				}
+				if g.Byte != w.Byte || g.Line != w.Line || g.Level != w.Level || g.Title != w.Title || g.HasChildren != w.HasChildren || g.EndLine != w.EndLine {
+					t.Errorf("heading %d = %+v, want %+v", i, g, w)
+				}
+			}
+		})
+	}
+}
+
+// TestScanFollowsCommonMark pins the headings a CommonMark renderer shows where
+// a line-by-line scan reads the text differently.
+func TestScanFollowsCommonMark(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		text string
+		want []Heading
+	}{
+		{
+			name: "headings inside a block quote and a list item",
+			text: "> # Quoted\n\n- ## Listed\n",
+			want: []Heading{
+				{Line: 0, Level: 1, Title: "Quoted", HasChildren: true, EndLine: 2},
+				{Line: 2, Level: 2, Title: "Listed", EndLine: 2},
+			},
+		},
+		{
+			name: "hash lines in an HTML block and a comment",
+			text: "<details>\n# inside\n</details>\n\n<!--\n# commented\n-->\n# Real\n",
+			want: []Heading{
+				{Line: 7, Level: 1, Title: "Real", EndLine: 7},
+			},
+		},
+		{
+			name: "a setext heading over several lines starts at its first line",
+			text: "line one\nline two\n===\n",
+			want: []Heading{
+				{Line: 0, Level: 1, Title: "line one line two", EndLine: 2},
+			},
+		},
+		{
+			name: "a lazy quote continuation is not setext text",
+			text: "> quote\ncontinued\n---\n",
+			want: nil,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			lines := linesOf(tt.text)
+			got := Scan(lines)
+			if len(got) != len(tt.want) {
+				t.Fatalf("headings = %+v, want %+v", got, tt.want)
+			}
+			for i := range got {
+				g, w := got[i], tt.want[i]
+				w.Byte = headingAt(lines, w.Line)
 				if g.Byte != w.Byte || g.Line != w.Line || g.Level != w.Level || g.Title != w.Title || g.HasChildren != w.HasChildren || g.EndLine != w.EndLine {
 					t.Errorf("heading %d = %+v, want %+v", i, g, w)
 				}

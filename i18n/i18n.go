@@ -1,6 +1,7 @@
 // Package i18n is gvim's translation layer: locale resolution, embedded catalogues,
-// %{name} interpolation and CLDR plural forms. It is a TUI-free leaf package: only the
-// standard library, so both the engine packages and the UI can translate through it.
+// %{name} interpolation and CLDR plural forms (from golang.org/x/text). It is a TUI-free
+// leaf package that imports no other package of this module, so both the engine packages
+// and the UI can translate through it.
 //
 // The catalogues are embedded from i18n/locales/*.json and keyed like Fresh's
 // (refs/fresh/.../locales/en.json): "clipboard.copied", "terminal.no_terminal_open".
@@ -26,6 +27,9 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+
+	"golang.org/x/text/feature/plural"
+	"golang.org/x/text/language"
 )
 
 // DefaultLocale is the fallback locale. English is the source catalogue and is
@@ -286,9 +290,9 @@ func TN(locale, key string, n int, vars map[string]any) string {
 	return key
 }
 
-// PluralCategory is the CLDR cardinal category of the integer n in locale: English's
-// one/other rule, Fresh's other language rules (ru/uk one/few/many, cs one/few, fr/pt one
-// for 0 and 1, no grammatical number for ja/ko/zh/th/vi).
+// PluralCategory is the CLDR cardinal category of the integer n in locale ("one",
+// "few", "many", "other", ...), from the CLDR rules in golang.org/x/text. A negative n
+// takes the category of its absolute value; an unknown locale takes the root rules.
 func PluralCategory(locale string, n int) string {
 	if n < 0 {
 		if n == math.MinInt {
@@ -297,40 +301,20 @@ func PluralCategory(locale string, n int) string {
 			n = -n
 		}
 	}
-	lang := strings.ToLower(strings.SplitN(strings.ReplaceAll(locale, "_", "-"), "-", 2)[0])
-	switch lang {
-	case "ja", "ko", "zh", "th", "vi":
-		return "other"
-	case "fr", "pt":
-		if n >= 0 && n <= 1 {
-			return "one"
-		}
-		return "other"
-	case "cs", "sk":
-		switch {
-		case n == 1:
-			return "one"
-		case n >= 2 && n <= 4:
-			return "few"
-		default:
-			return "other"
-		}
-	case "ru", "uk", "be":
-		m10, m100 := n%10, n%100
-		switch {
-		case m10 == 1 && m100 != 11:
-			return "one"
-		case m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14):
-			return "few"
-		default:
-			return "many"
-		}
-	default:
-		if n == 1 {
-			return "one"
-		}
-		return "other"
+	tag := language.Make(strings.ReplaceAll(locale, "_", "-"))
+	switch plural.Cardinal.MatchPlural(tag, n, 0, 0, 0, 0) {
+	case plural.Zero:
+		return "zero"
+	case plural.One:
+		return "one"
+	case plural.Two:
+		return "two"
+	case plural.Few:
+		return "few"
+	case plural.Many:
+		return "many"
 	}
+	return "other"
 }
 
 // chain is the locales a lookup consults: the normalized locale itself, each shorter tag

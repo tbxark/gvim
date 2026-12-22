@@ -1,6 +1,6 @@
 # gvim 依赖替换与代码简化交接
 
-**A、B（搜索过滤器）、D 已实施；C、E 和文件树的 gitignore 换库经实测决定不做。** 本文记录每项的结论和依据，供后续判断是否重新评估。
+**A、B（搜索过滤器）、C（目录扫描）、D 已实施；E 和文件树的 gitignore 换库经实测决定不做；Markdown 高亮换 limn 做了原型后决定不换。第二轮全仓库盘点（F 节）换了版本比较、复数规则、行级差异，并合并了重复的原子写文件和自然排序；SSH 配置和词级差异试换后不采用。** 本文记录每项的结论和依据，供后续判断是否重新评估。
 
 调研基线为 `fe26189`，Go 1.27.3。Chroma 已由 `ekesti.dev/limn v0.10.1` 替代，增量高亮已落地。文中的行数统计包含注释和空行，仅表示审查范围。
 
@@ -12,7 +12,7 @@
 | --- | --- | --- | --- |
 | A | Lip Gloss 样式再转成网格样式 | 已有的 `grid.Style` | 已完成 |
 | B | 搜索 glob 转正则、手写 Git 通配符 | [doublestar/v4](https://github.com/bmatcuk/doublestar) | 搜索过滤器已完成；文件树保留手写实现 |
-| C | Markdown 高亮、目录各自解析 | [Goldmark v2](https://github.com/yuin/goldmark) | 不做：慢 44 倍，与增量高亮冲突 |
+| C | Markdown 高亮、目录各自解析 | [goldmark v2](https://github.com/yuin/goldmark)、limn 自带的 Markdown 语法 | 目录已改用 goldmark v2；高亮做了原型，决定不换 |
 | D | `uniseg` 和 `x/ansi` 分别计算字符宽度 | 已有的 [x/ansi](https://pkg.go.dev/github.com/charmbracelet/x/ansi@v0.11.9#FirstGraphemeCluster) | 已完成，修复光标错位 |
 | E | 复刻 Fresh 排序的模糊匹配 | [sahilm/fuzzy](https://github.com/sahilm/fuzzy) | 不做：不支持多词查询，排名不一致 |
 
@@ -51,14 +51,38 @@ Git Grep 模式使用同一个输入框，但 git pathspec 不支持花括号，
 
 go-git 的 API 与现有实现几乎相同，但只为这一个包就要引入 go-billy、gcfg、x/net 等 5 个模块。sabhiram 自 2021 年后未更新，也不支持子目录 `.gitignore` 的作用域，需要自己写适配。两者都比现有实现更偏离 git，所以保留现有实现。
 
-## C · Markdown 解析（不做）
+## C · Markdown（目录已改用 goldmark v2；高亮经原型决定不换）
 
-Goldmark v2 已有稳定版（实测 v2.2.1），早期文档中“发布早期”的判断已过时。不做的原因来自实测：
+**目录扫描（已完成）。** [outline.go](../outline/outline.go) 删除了手写的 ATX、setext 和围栏识别，改为用 goldmark v2 解析后遍历标题节点，文件从 324 行减到 180 行。YAML 文首元数据仍先跳过，没有文字的标题不列出。行为按 CommonMark 走：引用块和列表项里的标题会列出；HTML 块和 HTML 注释里的 `#` 行、引用块后续行下面的 `---` 不再算标题；多行 setext 标题定位到段落第一行，标题文字是各行拼接。和 Fresh 逐行扫描的 `markdown_toc.ts` 因此有差异，见 [sidebar.md](sidebar.md)。
 
-- **性能：** 1 MiB 文档上 `outline.Scan` 4.5 ms，goldmark 195 ms，慢约 44 倍。`view.go` 的 `markdownHeadingMarks` 在绘制路径上调用 `ScanDoc`，大文件每次重绘会多花约 200 ms。
-- **高亮：** goldmark 解析整篇文档，与按窗口、增量的高亮模型冲突。
-- **文首元数据：** 不加扩展时，YAML 文首元数据里的 `# xxx` 会被当成标题。
-- **规范性：** goldmark 能识别引用和列表里的标题，并正确处理 HTML 块；现有 `outline` 会漏掉或误判。已决定维持现状。若以后需要，在 `outline` 中补规则比换库便宜。
+**候选库对比。** 标题正确性用 CommonMark 0.31.2 规范的 652 个例子，以规范给出的 HTML 里的 `<h1>`~`<h6>` 为准。速度是标题遍历的中位数；“真实”是仓库内 Markdown 拼成的 1 MiB，“行内密集”是满篇加粗、链接、行内代码的 1 MiB。体积是单独编译一个最小程序的增量。
+
+| 方案 | 维护 | 规范例子 | 标题行号 | 真实 1 MiB | 行内密集 1 MiB | 二进制增量 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 原手写 `outline` | — | 638/652 | 有 | 0.8 ms | 0.4 ms | 0 |
+| [goldmark v2](https://github.com/yuin/goldmark) v2.2.1（采用） | 活跃；README 仍称“发布早期” | 652 | 有，每个节点带起始位置 | 5.2 ms | 14 ms | +0.8 MB |
+| goldmark v1.8.8 | 活跃，5.1k star，零依赖 | 652 | 有，来自块的行信息 | 11.6 ms | 36 ms | +0.9 MB |
+| [rsc.io/markdown](https://github.com/rsc/markdown) | 没有发布过版本，README 写“Work in progress” | 652 | 有 | 9.1 ms | 13 ms | +0.8 MB |
+| [golang-commonmark](https://gitlab.com/golang-commonmark/markdown) | 2021 年后无更新，多 4 个依赖 | 652 | 有 | 16 ms | 34 ms | +1.0 MB |
+| [gomarkdown](https://github.com/gomarkdown/markdown) | 活跃，没有发布过版本 | 640 | 无 | 10 ms | 29 ms | +0.8 MB |
+| [blackfriday v2](https://github.com/russross/blackfriday) | 基本停更 | 640 | 无；CRLF 下 `---` 标题识别失败 | 10 ms | 35 ms | +0.5 MB |
+| [gotreesitter](https://github.com/odvcencio/gotreesitter) v0.59 | 活跃，未到 1.0 | 651 | 有 | 全量 192 ms，增量中位数 1.3 ms（最差 58 ms） | 347 ms | +10.7 MB（只含 Markdown 语法） |
+
+goldmark v2 在真实文档上约比原实现慢 6 倍，行内密集时约 38 倍。实际开销是每次文本变化一次：滚动条的标题标记按文本变化缓存（`view.go` 的 `markdownHeadingMarks`），侧栏目录的重扫有防抖，并不是每次重绘都扫描。
+
+**更正。** 本节早先写的“慢 44 倍（195 ms 对 4.5 ms）”“每次重绘都要扫描”“v2 已不是发布早期”都不成立。195 ms 很可能来自当时探针里按字节偏移逐个数换行的写法（这次的探针一开始也因此测出 31 ms），旧探针已删除，无法复核。
+
+**编辑区高亮（做了原型，决定不换）。** 把 `md` 改走 limn 自带的 Markdown 语法，再按记号文字把 limn 的通用类别映射回加粗、斜体、删除线、链接、引用、标题，约 30 行。能删掉 `markdown.go` 的块解析和 `markdown_inline.go` 里只供它用的行内解析，约 450 行；页面视图用到的 `MarkdownFences`、`MarkdownInlineMarkers`、`MarkdownTables`、`MarkdownBlockImage` 仍是自研。界面测试全部通过，`syntax` 包有 3 个测试失败，对应这些效果丢失：
+
+- setext 标题（`===`、`---` 下划线）不着色；
+- `***粗斜体***` 只有加粗，加粗里嵌套的斜体不着色；
+- 链接目标、`<https://…>` 自动链接和裸 URL 不按链接着色；
+- 引用块里的加粗、斜体被整行引用色覆盖；
+- 表格的 `|` 不着色；
+- 缩进代码块不当代码着色，里面的 `*x*` 反而被当成斜体；
+- 未知语言或没有语言的围栏，内容不按字符串着色。
+
+文首元数据的键、分隔线和任务框的类别可以在映射里补回。丢失的都是每天能看到的效果，缩进代码里的 `*x*` 还会被错标成斜体，代价大于删掉的 450 行，所以保留手写高亮。
 
 ## D · 统一字素簇切分与显示宽度（已完成）
 
@@ -80,17 +104,48 @@ Goldmark v2 已有稳定版（实测 v2.2.1），早期文档中“发布早期�
 - **中文高亮：** 库返回字节位置（`[11 14]`），现有实现返回 rune 位置（`[7 8]`），需要额外转换。
 - **产品要求：** [fuzzy](../fuzzy/fuzzy.go) 的包文档承诺与 Fresh 排序完全一致，这是移植的要求。
 
+## F · 第二轮盘点（全仓库）
+
+按“能用口碑好的第三方库就不自研”的原则，对全仓库（不含 `refs/`）重新盘点了一遍。结果：
+
+| 项 | 改动 | 结果 |
+| --- | --- | --- |
+| 版本号比较 | [updatecheck.go](../updatecheck/updatecheck.go) 的 `Compare`/`parseVersion` 改用 [hashicorp/go-version](https://github.com/hashicorp/go-version) v1.9.0（MPL-2.0，与本项目的 GPL-3.0 兼容） | 已完成；原有 17 个比较用例全部不变 |
+| i18n 复数规则 | [i18n.go](../i18n/i18n.go) 的 `PluralCategory` 改用 `golang.org/x/text/feature/plural`（x/text 原已在依赖里） | 已完成；原来覆盖的语言在 0~1000 及百万级上结果全部一致；原来按英语规则处理的语言（pl、ar、he、lt、lv、ro 等）现在得到正确的 CLDR 类别，pt-PT 的 0 改为 other |
+| 行级文本差异 | [diff.go](../diff/diff.go) 改用 [go-udiff](https://github.com/aymanbagabas/go-udiff)（gopls 的 Myers 实现）的 `lcs.DiffLines`，202 行减到 70 行 | 已完成，见下文 |
+| 原子写文件 | `workspace`、`internal/daemon`、`internal/pluginhost`、`updatecheck` 各自手写的“临时文件 + fsync + 重命名”改用仓库自己的 `atomicfile` | 已完成；导入规则相应放开（`workspace`、`internal/daemon` 可导入 `atomicfile`，`updatecheck` 不再是 R3 叶子包，只能导入 `atomicfile`）。新文件仍是 0600；插件显式指定的权限仍会应用到已有文件 |
+| 文件名自然排序 | 远程文件树删掉自己的一份，改用 `explorer.NaturalCompare` | 已完成；顺带修复远程树在 `v1`/`v01` 这类等值数字上与本地树排序不一致（有回归测试） |
+| SSH 配置解析 | 试换 [kevinburke/ssh_config](https://github.com/kevinburke/ssh_config) v1.6.0 | **不采用**，见下文 |
+| Review Diff 词级差异 | 试换 go-udiff | **不采用**：结果仍是最小差异，但约一半的编辑行配对位置不同，原实现的高亮更自然（如原来标 `i, `，换库后标 ` i,`） |
+
+**行级差异的细节。** go-udiff 有一个不可调的搜索深度上限（未导出的 `maxDiffs = 100`），超过后把中间整段当成一次修改：2000 行、每 20 行改一处的文件只得到 51 个覆盖 2062 行的大块。所以 `diff.Lines` 对它留下的两侧都有内容的块再差异一次，直到块内没有公共行或 1 秒期限到。实测：两份完全不同的百万行文本从 2.6 秒降到 76 µs；百万行、每 5 行改一处，1.0 秒内找全 20 万个块（原实现超时只给出一个块）；2000 行规模下各种间隔的输出与原实现完全相同。代价是改动超过约 100 处时不再保证最小：300 个真实编辑样例中 6 个多标了最多 6 行。新增 `TestLinesManyScatteredChanges` 锁定再差异的行为。
+
+**SSH 配置为什么不换。** 这个库比现有实现更偏离 OpenSSH，而且有一处会让用户完全连不上：
+
+- 只认 `Match host` 和 `Match all`，遇到 `Match exec`、`Match user` 等写法整个文件解析失败，所有 SSH 连接随之失败（现有实现跳过这些块）；
+- `Host a?` 会匹配 `a`（OpenSSH 要求恰好一个字符）；值里的 `#` 一律当注释；单引号不再去掉；`Match host a user b` 被误读；
+- 词法分析在长行上是平方级：单行 64 KiB 要 1.2 秒，256 KiB 要 12.7 秒；被 `Include` 的文件没有大小上限。
+
+它带来的 `Include` 和 `Match host` 支持，不足以抵消这些问题。
+
+**盘点中确认保留的自研代码**（理由是移植 Fresh 的行为、沙箱需要的限额，或者库更差）：`plugin/pattern`（需要步数预算和取消，gopher-lua 自带的模式匹配没有）、插件沙箱里的 JSON/正则/格式化、`encoding/legacy.go`（对应 Fresh 的编码探测）、`atomicfile`（保留属主、xattr、符号链接，renameio 等库不保留）、`fsops` 的复制和重命名（不覆盖发布、取消、原子不替换重命名）、键位、主题、设置、模糊匹配排序、LSP 片段语法、剪贴板、按字节预算的 LRU、分页大文件缓冲区与撤销历史。
+
 ## 不建议再动的项
 
 以下几项已经实测或核对过依赖图，结论是维持现状。以后若前提变化（比如库补上了缺的能力、性能改善，或者产品不再要求与 Fresh 一致），可以按下面的原因重新评估。
 
 | 项 | 不动的原因 | 何时值得重看 |
 | --- | --- | --- |
-| C · 用 Goldmark v2 解析 Markdown | 1 MiB 文档上慢约 44 倍（195 ms 对 4.5 ms），而 `ScanDoc` 在绘制路径上，每次重绘都要付这个代价；它整篇解析，与按窗口的增量高亮冲突；不加扩展时会把文首元数据里的 `# xxx` 当成标题 | 大纲改成后台异步扫描、不在绘制路径上时 |
-| `outline` 补 CommonMark 规则（引用、列表里的标题，HTML 块） | 已决定不补：补规则会让扫描变复杂、变慢，而扫描同样在绘制路径上 | 有用户报告目录缺标题或误判时，在 `outline` 里按需补规则，比换库便宜 |
 | E · 用 sahilm/fuzzy 做模糊匹配 | 多词查询（`theme ed`、`sp fit`）返回 0 结果；首位只有 5/10 一致，排名并不更好；返回字节位置，中文高亮要另做转换；`fuzzy` 包承诺与 Fresh 的排序完全一致，这是移植的要求 | 产品决定不再与 Fresh 排序保持一致时 |
 | 文件树的 gitignore 换成库 | 以 git 为准的 41 个路径中，现有实现全对，go-git 错 1 个、sabhiram 错 2 个；go-git 为这一个包要多引入 5 个模块；sabhiram 自 2021 年后未更新，也不支持子目录 `.gitignore` 的作用域 | 现有实现出现与 git 不一致的 bug，而某个库在同一组用例上全对时 |
 | 文件树的通配符改用 doublestar | doublestar 只管路径匹配，不懂否定、目录作用域、尾部斜杠这些 gitignore 规则，替换后仍要保留这层手写逻辑，省不了代码 | 同上 |
+| SSH 配置解析换成 kevinburke/ssh_config | 不支持的 `Match` 写法会让所有 SSH 连接失败；多处偏离 OpenSSH；长行解析平方级变慢（见 F 节） | 库支持全部 `Match` 条件、与 OpenSSH 的匹配规则一致时 |
+| Review Diff 词级差异换成 go-udiff | 仍是最小差异，但约一半编辑行的高亮位置变得不自然 | 不再在意高亮落在哪一侧时 |
+| 远程文件改用 SFTP（pkg/sftp） | 远程主机必须开启 sftp-server，而现在只要求 POSIX `sh`；为没有 sftp 的主机保留后备方案的话，几乎删不掉代码 | 决定放弃“远程只需 sh”这一前提时 |
+| 单元格网格换成 ultraviolet 的 Buffer | 要改 217 个文件，主题键记录仍需自研，SGR 输出也会变 | 网格需要大改时一并考虑 |
+| SSH 密码钥匙串换成 zalando/go-keyring | Linux 上已保存的密码换库后会找不到一次；多两个依赖；没有超时控制 | 需要支持 Windows 钥匙串时 |
+| UTF-16 编解码换成 x/text | 孤立代理项和奇数结尾字节会被静默替换成 U+FFFD，不再报错，保存后丢数据 | x/text 提供严格模式时 |
+| 打开链接换成 pkg/browser | 只省约 30 行，还要额外屏蔽它往终端里写输出 | — |
 | 从 `go.mod` 彻底移除 Lip Gloss | gvim 自己的代码已不再导入它，但 `internal/tui/dialog` 用的 `bubbles/v2/textinput` 依赖它（`go mod why -m charm.land/lipgloss/v2`），只能是 `// indirect` | 不再使用 bubbles 的 `textinput` 时 |
 | 从 `go.mod` 彻底移除 uniseg | gvim 自己的代码已不再导入它，但 `internal/terminal` 用的 `charmbracelet/ultraviolet` 依赖它，只能是 `// indirect` | 同上，上游不再依赖它时 |
 
