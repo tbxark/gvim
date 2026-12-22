@@ -143,7 +143,7 @@ func tintRow(g *grid.Grid, x0, y, w int, bg color.Color) {
 		}
 		style := cell.Style
 		if style.BG == nil {
-			style.BG = bg
+			style.BG, style.BGKey = bg, 0
 		}
 		g.Set(x0+c, y, cell.Text, style)
 	}
@@ -309,10 +309,10 @@ func shellStyle(st terminal.Style, base grid.Style) grid.Style {
 		Reverse:   st.Reverse,
 	}
 	if out.FG == nil {
-		out.FG = base.FG
+		out.FG, out.FGKey = base.FG, base.FGKey
 	}
 	if out.BG == nil {
-		out.BG = base.BG
+		out.BG, out.BGKey = base.BG, base.BGKey
 	}
 	return out
 }

@@ -9,6 +9,7 @@ import (
 
 	"github.com/tbxark/gvim/internal/tui/grid"
 	"github.com/tbxark/gvim/internal/tui/space"
+	"github.com/tbxark/gvim/internal/tui/style"
 	"github.com/tbxark/gvim/pluginapi"
 )
 
@@ -525,14 +526,14 @@ func wrapperChild(w pluginapi.Widget) pluginapi.Widget {
 
 // colorOf resolves a plugin color. A nil resolver, or a color that resolves to nothing,
 // keeps def.
-func (p *Panel) colorOf(c pluginapi.Color, def color.Color) color.Color {
+func (p *Panel) colorOf(c pluginapi.Color, def color.Color, defKey uint16) (color.Color, uint16) {
 	if p.resolve == nil {
-		return def
+		return def, defKey
 	}
 	if col := p.resolve(c); col != nil {
-		return col
+		return col, style.KeyID(c.Key)
 	}
-	return def
+	return def, defKey
 }
 
 // styleOf returns the base style of a widget: the box style with the widget's own colors
@@ -540,10 +541,10 @@ func (p *Panel) colorOf(c pluginapi.Color, def color.Color) color.Color {
 func (p *Panel) styleOf(w pluginapi.Widget) grid.Style {
 	st := p.chrome.Box
 	if w.Style.FG.Key != "" || w.Style.FG.Set {
-		st.FG = p.colorOf(w.Style.FG, st.FG)
+		st.FG, st.FGKey = p.colorOf(w.Style.FG, st.FG, st.FGKey)
 	}
 	if w.Style.BG.Key != "" || w.Style.BG.Set {
-		st.BG = p.colorOf(w.Style.BG, st.BG)
+		st.BG, st.BGKey = p.colorOf(w.Style.BG, st.BG, st.BGKey)
 	}
 	st.Bold = st.Bold || w.Style.Bold
 	st.Italic = st.Italic || w.Style.Italic
@@ -556,10 +557,10 @@ func (p *Panel) styleOf(w pluginapi.Widget) grid.Style {
 // runStyle is the style of one styled run over base.
 func (p *Panel) runStyle(base grid.Style, st pluginapi.Style) grid.Style {
 	if st.FG.Key != "" || st.FG.Set {
-		base.FG = p.colorOf(st.FG, base.FG)
+		base.FG, base.FGKey = p.colorOf(st.FG, base.FG, base.FGKey)
 	}
 	if st.BG.Key != "" || st.BG.Set {
-		base.BG = p.colorOf(st.BG, base.BG)
+		base.BG, base.BGKey = p.colorOf(st.BG, base.BG, base.BGKey)
 	}
 	base.Bold = base.Bold || st.Bold
 	base.Italic = base.Italic || st.Italic
@@ -573,7 +574,7 @@ func (p *Panel) runStyle(base grid.Style, st pluginapi.Style) grid.Style {
 func (p *Panel) focusedStyle(base grid.Style) grid.Style {
 	st := p.chrome.Focus
 	if base.BG != nil && st.BG == nil {
-		st.BG = base.BG
+		st.BG, st.BGKey = base.BG, base.BGKey
 	}
 	return st
 }
@@ -609,7 +610,7 @@ func (pt *painter) raw(node pluginapi.Widget, x, y, wd, h int) {
 func (pt *painter) hintBar(node pluginapi.Widget, x, y, wd int) {
 	base := pt.p.styleOf(node)
 	if base.BG == nil {
-		base.BG = pt.p.chrome.Box.BG
+		base.BG, base.BGKey = pt.p.chrome.Box.BG, pt.p.chrome.Box.BGKey
 	}
 	cx := x
 	for i, r := range node.Runs {
@@ -626,7 +627,7 @@ func (pt *painter) hintBar(node pluginapi.Widget, x, y, wd int) {
 func (pt *painter) divider(node pluginapi.Widget, x, y, wd int) {
 	base := pt.p.chrome.Muted
 	if base.BG == nil {
-		base.BG = pt.p.chrome.Box.BG
+		base.BG, base.BGKey = pt.p.chrome.Box.BG, pt.p.chrome.Box.BGKey
 	}
 	ch := Sanitize(node.Text)
 	if ch == "" || ansi.StringWidth(ch) != 1 {

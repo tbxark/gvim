@@ -82,8 +82,8 @@ func NewStyles(th theme.Theme) Styles {
 		st.Syntax[k].FG = style.SyntaxFG(th, kind, text.FG)
 		// Record the theme key for provenance; terminal default or unrecognized values
 		// fall back to the editor foreground.
-		if section, key, ok := syntaxThemeKey(th, kind); ok {
-			st.Syntax[k].FGKey = style.KeyIDFor(section, key)
+		if key, ok := style.SyntaxKey(th, kind); ok {
+			st.Syntax[k].FGKey = style.KeyIDFor("syntax", key)
 		} else {
 			st.Syntax[k].FGKey = style.KeyIDFor("editor", "fg")
 		}
@@ -100,26 +100,11 @@ func NewStyles(th theme.Theme) Styles {
 	return st
 }
 
-// syntaxThemeKey resolves the theme key that names a syntax kind, following the
-// kind's fallback key when the theme has no value for its own key.
-func syntaxThemeKey(th theme.Theme, kind syntax.Kind) (section, key string, ok bool) {
-	name := kind.ThemeKey()
-	if _, ok := th.Syntax(name); !ok {
-		if fb := kind.ThemeFallbackKey(); fb != "" {
-			name = fb
-		}
-	}
-	if _, ok := th.Syntax(name); !ok {
-		return "", "", false
-	}
-	return "syntax", name, true
-}
-
 // withBackground returns st with role's background and text attributes: a
 // theme value's attributes apply to the text drawn over its background, so an
 // attribute on a *_bg color (or the legacy selection_modifier) reaches the cell.
 func withBackground(st, role grid.Style) grid.Style {
-	st.BG = role.BG
+	st.BG, st.BGKey = role.BG, role.BGKey
 	st.Bold = st.Bold || role.Bold
 	st.Faint = st.Faint || role.Faint
 	st.Italic = st.Italic || role.Italic

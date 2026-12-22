@@ -813,8 +813,8 @@ func (m *Model) paintStickyWith(g *grid.Grid, p split.Pane, doc Document, pane e
 			si++
 		}
 		if si < len(spans) && byteOff >= spans[si].Start && spans[si].Kind != syntax.KindPlain {
-			if sfg := m.panes.Syntax[spans[si].Kind].FG; sfg != nil {
-				st.FG = sfg
+			if syn := m.panes.Syntax[spans[si].Kind]; syn.FG != nil {
+				st.FG, st.FGKey = syn.FG, syn.FGKey
 			}
 		}
 		if chunk.Len() > 0 && st.FG != chunkSt.FG {

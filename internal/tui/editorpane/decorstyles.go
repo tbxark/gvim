@@ -34,7 +34,7 @@ func newDecorStyles(d style.Decor, text, gutter grid.Style) DecorStyles {
 		BracketPair:        d.BracketPair,
 		FoldPlaceholder:    text,
 	}
-	out.FoldPlaceholder.FG = gutter.FG
+	out.FoldPlaceholder.FG, out.FoldPlaceholder.FGKey = gutter.FG, gutter.FGKey
 	out.FoldPlaceholder.Italic = true
 	for i := range style.RainbowLevels {
 		out.IndentRainbow[i] = d.IndentRainbow[i]

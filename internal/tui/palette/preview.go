@@ -543,7 +543,7 @@ func (p *Palette) paintPreview(g *grid.Grid, geo geometry) {
 						spanSt.Italic = spanSt.Italic || syn.Italic
 					} else {
 						spanSt = syn
-						spanSt.BG = st.BG
+						spanSt.BG, spanSt.BGKey = st.BG, st.BGKey
 					}
 				}
 				adv := g.Put(x, y, limit, chunk, spanSt)

@@ -288,7 +288,7 @@ func paintImage(g *grid.Grid, area imageRegion, info document.ImageInfo, id, pla
 }
 
 func imagePlaceholderStyle(id, placement int, bg grid.Style) grid.Style {
-	bg.FG = imageIDColor(id)
+	bg.FG, bg.FGKey = imageIDColor(id), 0
 	// SGR 58 names the placement without drawing a visible underline.
 	bg.Underline = false
 	bg.UnderlineColor = imageIDColor(placement)

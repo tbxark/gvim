@@ -43,3 +43,34 @@ func TestSplitSeparatorNamesItsThemeKey(t *testing.T) {
 		t.Errorf("separator = %v key %d, want %v key %d", got.FG, got.FGKey, want, style.KeyIDFor("ui", "split_separator_fg"))
 	}
 }
+
+func TestThemeEditorSwatchNamesItsKey(t *testing.T) {
+	t.Parallel()
+	_, page := editorWithCatalog(t, nil)
+	page.sel = editorRowIndex(t, page, "editor.bg")
+	page.keepVisible(len(page.rows))
+	g := grid.New(100, 30)
+	page.Draw(g)
+	swatch := g.At(page.box.X+2, page.box.Y+1+(page.sel-page.top)).Style
+	if want := style.KeyIDFor("editor", "bg"); swatch.FGKey != want {
+		t.Errorf("editor.bg swatch key = %d, want %d", swatch.FGKey, want)
+	}
+}
+
+func TestTerminalRestartNamesTheErrorKey(t *testing.T) {
+	t.Parallel()
+	m, _ := exitedDockModel(t, 4, true)
+	th, err := theme.Load("dark")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.theme, m.styles = th, style.New(th)
+	restart := restartSegment(t, m)
+	if restart == nil {
+		t.Fatalf("no restart segment: %+v", m.layout().Status)
+	}
+	cell := m.paint().At(restart.X, m.layout().StatusY).Style
+	if cell.FG != m.styles.DiagError.FG || cell.FGKey != m.styles.DiagError.FGKey {
+		t.Errorf("restart fg %v key %d, want the error %v key %d", cell.FG, cell.FGKey, m.styles.DiagError.FG, m.styles.DiagError.FGKey)
+	}
+}

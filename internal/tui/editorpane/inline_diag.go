@@ -43,8 +43,8 @@ func (f frame) paintInlineDiagnostics(g *grid.Grid, i, y, end int, cur bool) {
 	if cur && f.styles.CurrentLine.BG != nil {
 		st = withBackground(st, f.styles.CurrentLine)
 	}
-	if fg := f.diagnosticFG(sev); fg != nil {
-		st.FG = fg
+	if role := f.diagnosticRole(sev); role.FG != nil {
+		st.FG, st.FGKey = role.FG, role.FGKey
 	}
 	if stale {
 		st.Faint = true

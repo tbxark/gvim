@@ -350,7 +350,7 @@ func (m *Model) paintDiagPanel(dst *grid.Grid, l frame.Layout, sec sidebar.Secti
 		}
 		if !r.header && pos == selected && m.diag.focus {
 			bar := st
-			bar.FG = accent
+			bar.FG, bar.FGKey = accent, m.styles.Accent.BGKey
 			dst.Set(x+1, y, "▌", bar)
 		}
 		nameX := x + 1 + space.PadX
@@ -419,7 +419,7 @@ func diagSeverityStyle(body grid.Style, severity int, styles style.Styles) grid.
 		mark = styles.DiagHint
 	}
 	if mark.FG != nil {
-		body.FG = mark.FG
+		body.FG, body.FGKey = mark.FG, mark.FGKey
 	}
 	return body
 }

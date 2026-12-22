@@ -1028,18 +1028,18 @@ func (f frame) style(c cell, cur bool) grid.Style {
 		// The band lands where syntax colors live, so text that would vanish on it
 		// is moved to a readable color.
 		if fg := repairedFG(st.FG, st.BG); fg != nil {
-			st.FG = fg
+			st.FG, st.FGKey = fg, 0
 		}
 	case cur && f.styles.CurrentLine.BG != nil && !diffBG:
 		st = withBackground(st, f.styles.CurrentLine)
 	}
 	if c.ws {
-		fg := f.styles.Whitespace.FG
+		ws := f.styles.Whitespace
 		if c.sel && f.styles.Decor.WhitespaceSelected.FG != nil {
-			fg = f.styles.Decor.WhitespaceSelected.FG
+			ws = f.styles.Decor.WhitespaceSelected
 		}
-		if fg != nil {
-			st.FG = fg
+		if ws.FG != nil {
+			st.FG, st.FGKey = ws.FG, ws.FGKey
 		}
 	}
 	f.decorStyle(c, &st)
@@ -1047,8 +1047,8 @@ func (f frame) style(c cell, cur bool) grid.Style {
 		st = PatchStyle(st, f.dx.look(c.dec))
 	}
 	if c.diag != 0 {
-		if fg := f.diagnosticFG(c.diag); fg != nil {
-			st.FG = fg
+		if role := f.diagnosticRole(c.diag); role.FG != nil {
+			st.FG, st.FGKey = role.FG, role.FGKey
 		}
 		st.Underline = true
 	}

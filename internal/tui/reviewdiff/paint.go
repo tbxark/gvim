@@ -221,7 +221,7 @@ func (m *Model) PaintSidebar(g *grid.Grid, r SidebarRect, st Styles, iconMode ic
 		case m.FilesErr != "":
 			msg = m.FilesErr
 			msgStyle = st.Chrome.Overlay.Error
-			msgStyle.BG = st.Text.BG
+			msgStyle.BG, msgStyle.BGKey = st.Text.BG, st.Text.BGKey
 		case m.FilterQuery != "" && len(m.Files) > 0:
 			msg = "No matching files"
 		}
@@ -313,7 +313,7 @@ func (m *Model) paintFileRow(g *grid.Grid, x, y, w int, f FileEntry, selected, f
 
 	badgeStyle := base
 	if !selected || !focused {
-		badgeStyle.FG = st.StatusFG(f.Status)
+		badgeStyle.FG, badgeStyle.FGKey = st.StatusFG(f.Status), 0
 	}
 	badgeStyle.Bold = true
 	curX += g.Put(curX, y, x+w, f.Status.Badge()+" ", badgeStyle)
@@ -392,7 +392,7 @@ func (m *Model) paintFileRow(g *grid.Grid, x, y, w int, f FileEntry, selected, f
 		if addStr != "" {
 			as := base
 			if !selected || !focused {
-				as.FG = st.AddFG
+				as.FG, as.FGKey = st.AddFG, 0
 			}
 			sx += g.Put(sx, y, x+w, addStr, as)
 			if delStr != "" {
@@ -402,7 +402,7 @@ func (m *Model) paintFileRow(g *grid.Grid, x, y, w int, f FileEntry, selected, f
 		if delStr != "" {
 			ds := base
 			if !selected || !focused {
-				ds.FG = st.RemoveFG
+				ds.FG, ds.FGKey = st.RemoveFG, 0
 			}
 			g.Put(sx, y, x+w, delStr, ds)
 		}
@@ -482,7 +482,7 @@ func (m *Model) PaintHeaderBar(g *grid.Grid, x, y, w int, st Styles, _ icons.Mod
 	}
 	if f, ok := m.SelectedFile(); ok {
 		badge := st.HeaderBar
-		badge.FG = st.StatusFG(f.Status)
+		badge.FG, badge.FGKey = st.StatusFG(f.Status), 0
 		badge.Bold = true
 		curX += g.Put(curX, y, leftEnd, "["+f.Status.Badge()+"] ", badge)
 
@@ -531,7 +531,7 @@ func (m *Model) PaintHeaderBar(g *grid.Grid, x, y, w int, st Styles, _ icons.Mod
 			curX += g.Put(curX, y, leftEnd, "  ", st.HeaderBar)
 			if statAdd != "" {
 				as := st.HeaderBar
-				as.FG = st.AddFG
+				as.FG, as.FGKey = st.AddFG, 0
 				curX += g.Put(curX, y, leftEnd, statAdd, as)
 				if statDel != "" {
 					curX += g.Put(curX, y, leftEnd, " ", st.HeaderBar)
@@ -539,7 +539,7 @@ func (m *Model) PaintHeaderBar(g *grid.Grid, x, y, w int, st Styles, _ icons.Mod
 			}
 			if statDel != "" {
 				ds := st.HeaderBar
-				ds.FG = st.RemoveFG
+				ds.FG, ds.FGKey = st.RemoveFG, 0
 				curX += g.Put(curX, y, leftEnd, statDel, ds)
 			}
 		}
@@ -643,7 +643,7 @@ func (m *Model) PaintDiff(g *grid.Grid, r DiffRect, st Styles) {
 		case m.DiffErr != "":
 			msg = m.DiffErr
 			msgStyle = st.Chrome.Overlay.Error
-			msgStyle.BG = st.Text.BG
+			msgStyle.BG, msgStyle.BGKey = st.Text.BG, st.Text.BGKey
 		case len(m.Files) == 0:
 			msg = "Working tree clean — no changes against " + m.BaseRef + "."
 			if m.Scope != ScopeWorkingTree {
@@ -766,13 +766,13 @@ func (m *Model) paintUnified(g *grid.Grid, r DiffRect, viewRows int, st Styles) 
 		// Gutter cell.
 		gStyle := st.Gutter
 		if rowBG != nil {
-			gStyle.BG = rowBG
+			gStyle.BG, gStyle.BGKey = rowBG, 0
 		}
 		g.Fill(r.X, min(textX, r.X+contentW), y, gStyle)
 		if isCur && m.Focus == FocusDiff && !vl.cont {
 			mk := gStyle
 			if st.Accent.BG != nil {
-				mk.FG = st.Accent.BG
+				mk.FG, mk.FGKey = st.Accent.BG, st.Accent.BGKey
 			}
 			mk.Bold = true
 			g.Set(r.X, y, "▌", mk)
@@ -792,7 +792,7 @@ func (m *Model) paintUnified(g *grid.Grid, r DiffRect, viewRows int, st Styles) 
 		if textW > 0 {
 			fillStyle := st.Text
 			if rowBG != nil {
-				fillStyle.BG = rowBG
+				fillStyle.BG, fillStyle.BGKey = rowBG, 0
 			}
 			g.Fill(textX, r.X+contentW, y, fillStyle)
 			hscroll := 0
@@ -877,7 +877,7 @@ func (m *Model) paintSplitHalf(g *grid.Grid, x, y, w, gutterW, digits int, cell 
 	if cell.Kind == RowFiller {
 		fs := st.Filler
 		if isCur && st.CurrentLine.BG != nil {
-			fs.BG = st.CurrentLine.BG
+			fs.BG, fs.BGKey = st.CurrentLine.BG, st.CurrentLine.BGKey
 		}
 		g.Fill(x, x+w, y, fs)
 		return
@@ -888,14 +888,14 @@ func (m *Model) paintSplitHalf(g *grid.Grid, x, y, w, gutterW, digits int, cell 
 
 	gStyle := st.Gutter
 	if rowBG != nil {
-		gStyle.BG = rowBG
+		gStyle.BG, gStyle.BGKey = rowBG, 0
 	}
 	gEnd := min(x+gutterW, x+w)
 	g.Fill(x, gEnd, y, gStyle)
 	if isCur && side == 0 {
 		mk := gStyle
 		if st.Accent.BG != nil {
-			mk.FG = st.Accent.BG
+			mk.FG, mk.FGKey = st.Accent.BG, st.Accent.BGKey
 		}
 		mk.Bold = true
 		g.Set(x, y, "▌", mk)
@@ -913,7 +913,7 @@ func (m *Model) paintSplitHalf(g *grid.Grid, x, y, w, gutterW, digits int, cell 
 	}
 	fillStyle := st.Text
 	if rowBG != nil {
-		fillStyle.BG = rowBG
+		fillStyle.BG, fillStyle.BGKey = rowBG, 0
 	}
 	g.Fill(textX, x+w, y, fillStyle)
 	m.paintCodeSegment(g, textX, y, textW, cell.Text, 0, len(cell.Text), m.HScroll, cell.Spans, cell.Highlights, rowIdx, side, rowBG, hlBG, st)
@@ -986,7 +986,7 @@ func (m *Model) paintCodeSegment(
 			}
 		}
 		if rowBG != nil {
-			cellStyle.BG = rowBG
+			cellStyle.BG, cellStyle.BGKey = rowBG, 0
 		}
 
 		// Inline word-diff highlight.
@@ -995,7 +995,7 @@ func (m *Model) paintCodeSegment(
 		}
 		if hlIdx < len(highlights) && highlights[hlIdx].Start <= bytePos && bytePos < highlights[hlIdx].End {
 			if hlBG != nil {
-				cellStyle.BG = hlBG
+				cellStyle.BG, cellStyle.BGKey = hlBG, 0
 			} else {
 				cellStyle.Bold = true
 				cellStyle.Underline = true
@@ -1009,10 +1009,10 @@ func (m *Model) paintCodeSegment(
 					cellStyle = st.CurrentMatch
 				} else {
 					if st.Match.BG != nil {
-						cellStyle.BG = st.Match.BG
+						cellStyle.BG, cellStyle.BGKey = st.Match.BG, st.Match.BGKey
 					}
 					if st.Match.FG != nil {
-						cellStyle.FG = st.Match.FG
+						cellStyle.FG, cellStyle.FGKey = st.Match.FG, st.Match.FGKey
 					}
 				}
 				break
@@ -1087,7 +1087,7 @@ func (m *Model) paintScrollbar(g *grid.Grid, x, y, viewRows, total, scroll int, 
 			if inThumb {
 				ms = st.ScrollbarThumb
 			}
-			ms.FG = marks[row]
+			ms.FG, ms.FGKey = marks[row], 0
 			if inThumb {
 				g.Set(x, y+row, "┃", ms)
 			} else {
@@ -1143,12 +1143,12 @@ func signForRow(kind RowKind, cont bool, base grid.Style, st Styles) (string, gr
 	switch kind {
 	case RowAdd:
 		s := base
-		s.FG = st.AddFG
+		s.FG, s.FGKey = st.AddFG, 0
 		s.Bold = true
 		return "+", s
 	case RowDelete:
 		s := base
-		s.FG = st.RemoveFG
+		s.FG, s.FGKey = st.RemoveFG, 0
 		s.Bold = true
 		return "-", s
 	default:

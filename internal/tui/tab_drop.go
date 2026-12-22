@@ -133,7 +133,7 @@ func (m *Model) paintDropZone(g *grid.Grid) {
 			if c.Text == "" {
 				continue
 			}
-			c.Style.BG = bg
+			c.Style.BG, c.Style.BGKey = bg, m.styles.Overlay.Selected.BGKey
 			g.Set(x, y, c.Text, c.Style)
 		}
 	}

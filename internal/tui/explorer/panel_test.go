@@ -743,6 +743,32 @@ func TestDrawMarkerIsTheAccent(t *testing.T) {
 	}
 }
 
+// TestDrawFilterTextNamesTheAccentKey checks the type-to-search text on the header:
+// it takes the accent color, and the cell names the accent key instead of the
+// header's menu_fg.
+func TestDrawFilterTextNamesTheAccentKey(t *testing.T) {
+	t.Parallel()
+	th, err := theme.Load("dark")
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := style.New(th)
+	tr := openTree(t, fixture(t))
+	p := New(tr, st, nil)
+	p.TypeSearch('a', testGeometry)
+	g := grid.New(30, 8)
+	p.Draw(g, Geometry{Top: 1, Width: 30, Bottom: 7, Focused: true})
+	for x := range g.Width() {
+		if c := g.At(x, 1); c.Text == "/" {
+			if c.Style.FG != st.Accent.BG || c.Style.FGKey != st.Accent.BGKey {
+				t.Fatalf("filter text fg %v key %d, want the accent %v key %d", c.Style.FG, c.Style.FGKey, st.Accent.BG, st.Accent.BGKey)
+			}
+			return
+		}
+	}
+	t.Fatalf("no filter text on the header: %q", g.Plain()[1])
+}
+
 func TestCompactChainAncestorClickAndTrailingGitMarkHitWidth(t *testing.T) {
 	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "r")

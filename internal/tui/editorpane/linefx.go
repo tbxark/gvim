@@ -261,19 +261,19 @@ func (f frame) decorStyle(c cell, st *grid.Style) {
 	d := f.styles.Decor
 	switch c.mark {
 	case markGuide:
-		fg := d.IndentGuide.FG
+		role := d.IndentGuide
 		if f.fx.rainbow && d.IndentRainbow[c.lvl].FG != nil {
-			fg = d.IndentRainbow[c.lvl].FG
+			role = d.IndentRainbow[c.lvl]
 		}
-		if fg == nil {
-			fg = f.styles.Whitespace.FG
+		if role.FG == nil {
+			role = f.styles.Whitespace
 		}
-		if fg != nil {
-			st.FG = fg
+		if role.FG != nil {
+			st.FG, st.FGKey = role.FG, role.FGKey
 		}
 	case markBracket:
-		if fg := d.BracketRainbow[c.lvl].FG; fg != nil {
-			st.FG = fg
+		if role := d.BracketRainbow[c.lvl]; role.FG != nil {
+			st.FG, st.FGKey = role.FG, role.FGKey
 		}
 	}
 	if !c.pair {
@@ -288,8 +288,8 @@ func (f frame) decorStyle(c cell, st *grid.Style) {
 		st.Italic, st.Faint, st.Reverse = st.Italic || m.Italic, st.Faint || m.Faint, st.Reverse || m.Reverse
 		return
 	}
-	if fg := d.BracketMatch.FG; fg != nil {
-		st.FG = fg
+	if d.BracketMatch.FG != nil {
+		st.FG, st.FGKey = d.BracketMatch.FG, d.BracketMatch.FGKey
 	} else {
 		st.Bold = true
 	}

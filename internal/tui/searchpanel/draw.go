@@ -516,7 +516,7 @@ func (p *Panel) buildPreviewLine(fileLine int, lineText string, spans []PreviewS
 		if !ok {
 			continue
 		}
-		st.BG = view.base.BG
+		st.BG, st.BGKey = view.base.BG, view.base.BGKey
 		lo := textsafe.MapIndex(mapping, space.Clamp(span.Start, 0, len(raw)))
 		hi := textsafe.MapIndex(mapping, space.Clamp(span.End, 0, len(raw)))
 		if hi <= lo {

@@ -118,6 +118,14 @@ func TestStickyScrollGutterAlignmentAndSyntax(t *testing.T) {
 	if !kwCell.Style.Italic {
 		t.Fatal("sticky keyword should keep italic style")
 	}
+	// The header copies the sticky role and recolors it: each cell names the key of
+	// the color it shows, not the sticky role's editor.fg.
+	if got, want := kwCell.Style.FGKey, m.panes.Syntax[syntax.KindKeyword].FGKey; got != want || want == 0 {
+		t.Errorf("sticky keyword FG key = %d, want the keyword's %d", got, want)
+	}
+	if got, want := g.At(2, 1).Style.FGKey, m.styles.Gutter.FGKey; got != want || want == 0 {
+		t.Errorf("sticky line number FG key = %d, want the gutter's %d", got, want)
+	}
 }
 
 type fakePathDoc struct {

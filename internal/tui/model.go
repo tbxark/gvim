@@ -3055,9 +3055,9 @@ func (m *Model) paintStatus(g *grid.Grid, l frame.Layout) {
 	// one, in the theme's status_error_indicator_hover_fg on ..._hover_bg.
 	restart := bar
 	if fg := m.styles.DiagError.FG; fg != nil {
-		restart.FG, restart.Bold = fg, true
+		restart.FG, restart.FGKey, restart.Bold = fg, m.styles.DiagError.FGKey, true
 	} else if fg := m.styles.DiagWarning.FG; fg != nil {
-		restart.FG, restart.Bold = fg, true
+		restart.FG, restart.FGKey, restart.Bold = fg, m.styles.DiagWarning.FGKey, true
 	}
 	g.Fill(0, g.Width(), l.StatusY, bar)
 	for _, r := range l.Status {

@@ -59,8 +59,10 @@ func TestInspectReportsPaintedKeys(t *testing.T) {
 		setup func(*Model) (*grid.Grid, int, int)
 	}{
 		{
+			// The first editor.fg cell is on the caret's line, so it is painted on the
+			// current-line band.
 			name: "editor text", side: "fg", key: keysOf("editor", "fg"),
-			want: []string{"Painted by (fg): editor.fg", "Painted by (bg): editor.bg", "Painted by: editor.fg on editor.bg"},
+			want: []string{"Painted by (fg): editor.fg", "Painted by (bg): editor.current_line_bg", "Painted by: editor.fg on editor.current_line_bg"},
 			setup: func(m *Model) (*grid.Grid, int, int) {
 				g := m.paintCaptured()
 				x, y, ok := findCaptured(g, "fg", keysOf("editor", "fg"))
@@ -202,8 +204,12 @@ func TestInspectReportsSyntaxKey(t *testing.T) {
 	if !ok {
 		t.Fatal("no cell painted from syntax.keyword")
 	}
+	// The keyword is on the caret's line: its background is the current-line band.
+	if got, want := g.At(x, y).Style.BG, style.Color(mustDarkTheme(t), "editor", "current_line_bg"); got != want {
+		t.Fatalf("keyword cell bg = %v, want the current line %v", got, want)
+	}
 	body := inspectText(t, m, x, y)
-	for _, want := range []string{"Painted by (fg): syntax.keyword", "Painted by (bg): editor.bg"} {
+	for _, want := range []string{"Painted by (fg): syntax.keyword", "Painted by (bg): editor.current_line_bg"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("inspect output lacks %q:\n%s", want, body)
 		}

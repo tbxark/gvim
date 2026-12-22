@@ -617,7 +617,7 @@ func (p *themeEditorPage) Draw(g *grid.Grid) {
 			continue
 		}
 		sw := st
-		sw.FG = style.RenderedColor(value)
+		sw.FG, sw.FGKey = style.RenderedColor(value), style.KeyIDFor(row.key.Section, row.key.Key)
 		g.Put(box.X+2, y, box.X+4, "██", sw)
 		text := value.Hex()
 		if attrs := theme.FormatModifiers(value.Modifiers); attrs != "" {

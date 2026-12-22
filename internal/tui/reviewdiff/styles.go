@@ -70,10 +70,10 @@ func NewStyles(th theme.Theme) Styles {
 	gutter := chrome.Gutter
 	curLine := chrome.CurrentLine
 	accent := chrome.Accent
-	tabBar := style.TaggedStyle(chrome.TabBar, "ui", "tab_inactive_fg", "", "")
+	tabBar := chrome.TabBar
 	tabActive := chrome.TabActive
 	if tabBar.FG == nil {
-		tabBar.FG = text.FG
+		tabBar.FG, tabBar.FGKey = text.FG, text.FGKey
 	}
 
 	muted := text
@@ -89,36 +89,36 @@ func NewStyles(th theme.Theme) Styles {
 
 	hunkHeader := gutter
 	if sticky := chrome.Sticky; sticky.BG != nil {
-		hunkHeader.BG = sticky.BG
+		hunkHeader.BG, hunkHeader.BGKey = sticky.BG, sticky.BGKey
 	}
 	if hunkHeader.FG == nil {
-		hunkHeader.FG = text.FG
+		hunkHeader.FG, hunkHeader.FGKey = text.FG, text.FGKey
 		hunkHeader.Faint = true
 	}
 	hunkHeaderCur := hunkHeader
 	hunkHeaderCur.Bold = true
 	if accent.BG != nil {
-		hunkHeaderCur.FG = accent.BG
+		hunkHeaderCur.FG, hunkHeaderCur.FGKey = accent.BG, accent.BGKey
 	}
 
 	filler := gutter
-	filler.BG = text.BG
+	filler.BG, filler.BGKey = text.BG, text.BGKey
 	filler.Faint = true
 
 	splitBorder := gutter
-	splitBorder.BG = text.BG
+	splitBorder.BG, splitBorder.BGKey = text.BG, text.BGKey
 
 	headerPill := tabBar
-	headerPill.BG = tabActive.BG
+	headerPill.BG, headerPill.BGKey = tabActive.BG, tabActive.BGKey
 	if headerPill.FG == nil {
-		headerPill.FG = tabActive.FG
+		headerPill.FG, headerPill.FGKey = tabActive.FG, tabActive.FGKey
 	}
 	headerPillHot := accent
 	headerPillHot.Bold = true
 
 	headerWarn := tabBar
 	if fg := chrome.DiagWarning.FG; fg != nil {
-		headerWarn.FG = fg
+		headerWarn.FG, headerWarn.FGKey = fg, chrome.DiagWarning.FGKey
 	}
 	headerWarn.Bold = true
 
@@ -174,6 +174,9 @@ func NewStyles(th theme.Theme) Styles {
 			continue
 		}
 		st.Syntax[k].FG = style.SyntaxFG(th, kind, text.FG)
+		if key, ok := style.SyntaxKey(th, kind); ok {
+			st.Syntax[k].FGKey = style.KeyIDFor("syntax", key)
+		}
 		attrs := kind.Attrs()
 		st.Syntax[k].Bold = attrs&syntax.AttrBold != 0
 		st.Syntax[k].Italic = attrs&syntax.AttrItalic != 0

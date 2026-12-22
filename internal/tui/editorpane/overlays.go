@@ -102,10 +102,10 @@ type overlayFX struct {
 // base, and an attribute of p that is set is added to the attributes of base.
 func PatchStyle(base, p grid.Style) grid.Style {
 	if p.FG != nil {
-		base.FG = p.FG
+		base.FG, base.FGKey = p.FG, p.FGKey
 	}
 	if p.BG != nil {
-		base.BG = p.BG
+		base.BG, base.BGKey = p.BG, p.BGKey
 	}
 	base.Bold = base.Bold || p.Bold
 	base.Faint = base.Faint || p.Faint

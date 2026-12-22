@@ -91,7 +91,7 @@ func (p *themeInfoPage) Draw(g *grid.Grid) {
 		text := line.text
 		if line.swatch != nil {
 			sw := ov.Box
-			sw.FG = style.RenderedColor(*line.swatch)
+			sw.FG, sw.FGKey = style.RenderedColor(*line.swatch), 0
 			g.Put(x+2, row, x+4, "██", sw)
 			textX := x + 4
 			st := ov.Box

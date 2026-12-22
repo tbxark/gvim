@@ -671,7 +671,7 @@ func (c *Contents) Draw(dst *grid.Grid, x, width int, sec Section, ic icons.Mode
 		}
 		if selected && c.focus {
 			bar := rowStyle
-			bar.FG = accent
+			bar.FG, bar.FGKey = accent, st.Accent.BGKey
 			dst.Set(x+1, y, "▌", bar)
 		}
 		glyphX := x + 1 + space.PadX + 2*e.depth

@@ -1,7 +1,6 @@
 package editorpane
 
 import (
-	"image/color"
 	"unicode"
 	"unicode/utf8"
 
@@ -58,18 +57,18 @@ func (f frame) markDiagnostics(i int, raw []rune, cells []cell) {
 
 // diagnosticFG is the underline color of a severity, or nil when the theme gives
 // none.
-func (f frame) diagnosticFG(sev int) color.Color {
+func (f frame) diagnosticRole(sev int) grid.Style {
 	switch sev {
 	case SeverityError:
-		return f.styles.DiagError.FG
+		return f.styles.DiagError
 	case SeverityWarning:
-		return f.styles.DiagWarning.FG
+		return f.styles.DiagWarning
 	case SeverityInfo:
-		return f.styles.DiagInfo.FG
+		return f.styles.DiagInfo
 	case SeverityHint:
-		return f.styles.DiagHint.FG
+		return f.styles.DiagHint
 	}
-	return nil
+	return grid.Style{}
 }
 
 // paintRulers tints the ruler columns of the text rows. A ruler shows only on the

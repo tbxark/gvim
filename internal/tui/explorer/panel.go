@@ -340,7 +340,7 @@ func (p Panel) Draw(dst *grid.Grid, g Geometry) {
 		if btnStart-fx >= 3 {
 			filterSt := head
 			if fg := p.styles.Accent.BG; fg != nil {
-				filterSt.FG = fg
+				filterSt.FG, filterSt.FGKey = fg, p.styles.Accent.BGKey
 			}
 			dst.Put(fx, g.Top, btnStart, "/"+space.End(q, btnStart-fx-2)+" ", filterSt)
 		}
@@ -390,7 +390,7 @@ func (p Panel) drawBody(dst *grid.Grid, g Geometry) {
 	pinned := p.styles.Gutter
 	sep := body
 	if pinned.FG != nil {
-		sep.FG = pinned.FG
+		sep.FG, sep.FGKey = pinned.FG, pinned.FGKey
 	}
 	right := g.X + g.Width
 
@@ -432,7 +432,7 @@ func (p Panel) drawBody(dst *grid.Grid, g Geometry) {
 				// A pinned row keeps its ink on the band's muted ground, so the
 				// strip reads as pinned above the tree rather than as part of it.
 				if pinned.BG != nil {
-					st.BG = pinned.BG
+					st.BG, st.BGKey = pinned.BG, pinned.BGKey
 				} else {
 					st.Faint = true
 				}
@@ -441,7 +441,7 @@ func (p Panel) drawBody(dst *grid.Grid, g Geometry) {
 			if g.Decor != nil {
 				decor = g.Decor(r.Path)
 				if decor.NameColor != nil {
-					st.FG = decor.NameColor
+					st.FG, st.FGKey = decor.NameColor, 0
 				}
 			}
 			dst.Fill(g.X+1, right-1, y, st)
@@ -507,8 +507,8 @@ func (p Panel) drawRow(dst *grid.Grid, r tree.Row, y, left, width int, over, mar
 		trailing, trailingStyle = decor.Trailing, decor.TrailingStyle
 	case mark != 0:
 		trailing = ic.GitMark(mark)
-		if fg := p.gitMarkFG(mark); fg != nil {
-			trailingStyle.FG = fg
+		if role := p.gitMarkRole(mark); role.FG != nil {
+			trailingStyle.FG, trailingStyle.FGKey = role.FG, role.FGKey
 		}
 	}
 	if trailing != "" {
@@ -535,12 +535,12 @@ func (p Panel) drawRow(dst *grid.Grid, r tree.Row, y, left, width int, over, mar
 	}
 	if marker && left+1 < end {
 		bar := st
-		bar.FG = accent
+		bar.FG, bar.FGKey = accent, p.styles.Accent.BGKey
 		dst.Set(left+1, y, "▌", bar)
 	}
 	nameStyle := st
 	if decor.NameColor != nil {
-		nameStyle.FG = decor.NameColor
+		nameStyle.FG, nameStyle.FGKey = decor.NameColor, 0
 	}
 	x := nameX
 	for _, part := range r.Chain {
@@ -560,17 +560,17 @@ func (p Panel) drawRow(dst *grid.Grid, r tree.Row, y, left, width int, over, mar
 	}
 }
 
-// gitMarkFG returns the semantic foreground color for a native git status letter.
-func (p Panel) gitMarkFG(mark rune) color.Color {
+// gitMarkRole returns the role whose foreground colors a native git status letter.
+func (p Panel) gitMarkRole(mark rune) grid.Style {
 	switch mark {
 	case 'M':
-		return p.styles.DiagWarning.FG
+		return p.styles.DiagWarning
 	case 'D':
-		return p.styles.DiagError.FG
+		return p.styles.DiagError
 	case 'A', 'U', '?':
-		return p.styles.DiagInfo.FG
+		return p.styles.DiagInfo
 	}
-	return nil
+	return grid.Style{}
 }
 
 // bodyRows is the number of tree rows the body shows.

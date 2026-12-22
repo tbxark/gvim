@@ -440,7 +440,7 @@ func (m *Model) semanticTokenStyle(tok SemanticToken) grid.Style {
 		switch mod {
 		case "deprecated":
 			if m.panes.DiagWarning.FG != nil {
-				st.FG = m.panes.DiagWarning.FG
+				st.FG, st.FGKey = m.panes.DiagWarning.FG, m.panes.DiagWarning.FGKey
 			}
 		case "declaration":
 			st.Bold = true

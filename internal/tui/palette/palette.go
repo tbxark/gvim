@@ -335,6 +335,9 @@ func newSyntaxStyles(th theme.Theme, base grid.Style) [syntax.KindCount]grid.Sty
 		if kind != syntax.KindPlain && kind != syntax.KindDiffAdd && kind != syntax.KindDiffRemove {
 			if fg := style.SyntaxFG(th, kind, base.FG); fg != nil {
 				st.FG = fg
+				if key, ok := style.SyntaxKey(th, kind); ok {
+					st.FGKey = style.KeyIDFor("syntax", key)
+				}
 			}
 			attrs := kind.Attrs()
 			st.Bold = attrs&syntax.AttrBold != 0

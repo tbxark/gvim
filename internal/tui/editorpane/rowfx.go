@@ -24,7 +24,7 @@ func (f frame) lineNumber(i int) int {
 func (f frame) numberStyle(i int) grid.Style {
 	st := f.styles.Gutter
 	if f.opts.RelativeLineNumbers && i == f.caret.Line && f.styles.Text.FG != nil {
-		st.FG = f.styles.Text.FG
+		st.FG, st.FGKey = f.styles.Text.FG, f.styles.Text.FGKey
 	}
 	return st
 }

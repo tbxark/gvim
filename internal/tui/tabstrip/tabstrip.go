@@ -63,7 +63,7 @@ func Draw(g *grid.Grid, st style.Styles, x0, y int, s frame.Strip, hover frame.H
 			sep := barStyle
 			sep.Underline = cell.Underline
 			if fg := st.Scrollbar.FG; fg != nil {
-				sep.FG = fg
+				sep.FG, sep.FGKey = fg, st.Scrollbar.FGKey
 			} else {
 				sep.Faint = true
 			}

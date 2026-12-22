@@ -525,7 +525,7 @@ func tintRange(g *grid.Grid, x0, y, start, end int, bg color.Color) {
 		}
 		st := cell.Style
 		if bg != nil {
-			st.BG = bg
+			st.BG, st.BGKey = bg, 0
 		} else {
 			st.Reverse = true
 		}
