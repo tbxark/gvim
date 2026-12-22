@@ -3,6 +3,7 @@ package searchpanel
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -1218,6 +1219,20 @@ func TestStreamingDoneErrorIsShown(t *testing.T) {
 	readBatch(t, p, cmd)
 	if p.loading || p.errText != "read failed" {
 		t.Fatalf("loading %v errText %q, want the done error", p.loading, p.errText)
+	}
+}
+
+// TestGitModeExpandsBracesIntoPathspecs checks that a brace group in the Files field
+// reaches git as one pathspec per branch, since git does not read braces.
+func TestGitModeExpandsBracesIntoPathspecs(t *testing.T) {
+	t.Parallel()
+	g := &fakeGrepper{}
+	p := New(Options{Root: "/r", Git: true, Grepper: g})
+	search(t, p, "foo")
+	p.Update(specialKey(tea.KeyTab))
+	step(t, p, typeText(p, "*.{go,md}"))
+	if n := len(g.reqs); n == 0 || !slices.Equal(g.reqs[n-1].Pathspecs, []string{"*.go", "*.md"}) {
+		t.Fatalf("requests = %+v, want the last one with pathspecs *.go and *.md", g.reqs)
 	}
 }
 

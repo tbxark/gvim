@@ -1,6 +1,9 @@
 package searchpanel
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 func TestGlobMatching(t *testing.T) {
 	t.Parallel()
@@ -36,6 +39,15 @@ func TestGlobMatching(t *testing.T) {
 		{"日本*.txt", "日本語.txt", true},
 		{"日本*.txt", "dir/日本.txt", true},
 		{"日本*.txt", "本日.txt", false},
+		{"*.{go,md}", "dir/a.md", true},
+		{"*.{go,md}", "a.txt", false},
+		{"*.{go,md}, *.txt", "a.txt", true},
+		{"src/**/*.{go,md}", "src/x/a.go", true},
+		{`a\*.go`, "a*.go", true},
+		{`a\*.go`, "ab.go", false},
+		// "**" inside a segment is a "*": it does not cross a slash.
+		{"src/**.go", "src/a.go", true},
+		{"src/**.go", "src/a/b.go", false},
 	}
 	for _, tt := range tests {
 		m, err := parseGlob(tt.glob)
@@ -50,8 +62,10 @@ func TestGlobMatching(t *testing.T) {
 
 func TestGlobInvalidPattern(t *testing.T) {
 	t.Parallel()
-	if _, err := parseGlob("src/["); err == nil {
-		t.Fatal("an invalid glob pattern gave no error")
+	for _, glob := range []string{"src/[", "*.{go"} {
+		if _, err := parseGlob(glob); err == nil {
+			t.Errorf("the invalid glob %q gave no error", glob)
+		}
 	}
 	if m, err := parseGlob(""); err != nil || m != nil {
 		t.Fatalf("an empty glob = %v, %v; want the nil matcher", m, err)
@@ -70,5 +84,34 @@ func TestGlobFilter(t *testing.T) {
 	}
 	if files := (*globMatcher)(nil).filter([]string{"a.txt"}); len(files) != 1 {
 		t.Fatalf("the nil matcher filtered: %v", files)
+	}
+}
+
+func TestGlobPatternsKeepBracesAndEscapesWhole(t *testing.T) {
+	t.Parallel()
+	got := globPatterns(` *.{go,md}, a\ b.go,,x `)
+	if want := []string{"*.{go,md}", `a\ b.go`, "x"}; !slices.Equal(got, want) {
+		t.Fatalf("globPatterns = %q, want %q", got, want)
+	}
+}
+
+func TestGitPathspecsExpandBraces(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		glob string
+		want []string
+	}{
+		{"*.go", []string{"*.go"}},
+		{"*.{go,md}", []string{"*.go", "*.md"}},
+		{"src/{a,b}/*.{go,md}", []string{"src/a/*.go", "src/a/*.md", "src/b/*.go", "src/b/*.md"}},
+		{"*.{go,{md,txt}}", []string{"*.go", "*.md", "*.txt"}},
+		{"*.{go,}", []string{"*.go", "*."}},
+		{`a\{b}.go`, []string{`a\{b}.go`}},
+		{"*.go, docs/*.{md,txt}", []string{"*.go", "docs/*.md", "docs/*.txt"}},
+	}
+	for _, tt := range tests {
+		if got := gitPathspecs(tt.glob); !slices.Equal(got, tt.want) {
+			t.Errorf("gitPathspecs(%q) = %q, want %q", tt.glob, got, tt.want)
+		}
 	}
 }

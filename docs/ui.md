@@ -377,8 +377,9 @@ result region:
   replacement field, the Files field and the result rows. The Files field is a comma or
   space separated glob filter: a pattern without a slash matches the file's name at any
   depth (*.go) and a pattern with a slash matches the root-relative path (src/**,
-  **/test_*.go), with * and ? staying inside one segment and ** crossing them; an invalid
-  pattern blocks the search and says why. Up and Down in the search field walk the
+  **/test_*.go), with * and ? staying inside one segment, a ** segment crossing them,
+  {a,b} matching either branch (*.{go,md}; a comma inside braces stays in the pattern) and
+  a backslash escaping the next character; an invalid pattern blocks the search and says why. Up and Down in the search field walk the
   session's earlier patterns (20 deep); the searched pattern is remembered when a search
   finishes. The search streams: the app reports whole files as it walks them (one batch of
   at most 128 files or 1000 matches at a time), the panel appends them in the finder's

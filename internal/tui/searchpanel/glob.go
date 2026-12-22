@@ -1,35 +1,129 @@
 package searchpanel
 
 import (
-	"errors"
 	"fmt"
 	"path"
-	"regexp"
 	"strings"
+
+	"github.com/bmatcuk/doublestar/v4"
 )
 
 // globMatcher is the panel's parsed file-glob filter. Patterns are comma or space
 // separated; a pattern without a slash matches the file's basename at any depth, and a
-// pattern with a slash matches the whole root-relative slash path. In a pattern "*" and
-// "?" do not cross a slash, and "**" does: "*.go" and "src/**/test_*.go" both work. The
-// empty glob matches every file.
+// pattern with a slash matches the whole root-relative slash path. The patterns are
+// doublestar globs: "*" and "?" do not cross a slash, a "**" path segment does, "{a,b}"
+// is either branch and a backslash escapes the next character, so "*.go",
+// "src/**/test_*.go" and "*.{go,md}" all work. The empty glob matches every file.
 type globMatcher struct {
 	patterns []globPattern
 }
 
-// globPattern is one compiled pattern.
+// globPattern is one validated pattern.
 type globPattern struct {
-	re *regexp.Regexp
+	glob string
 	// path is true when the pattern names a path (it has a slash), so it is matched
 	// against the whole relative path; a basename pattern is matched against the last
 	// segment only.
 	path bool
 }
 
-// globPatterns splits a glob value into its comma or space separated patterns. An empty
-// value gives no patterns.
+// globPatterns splits a glob value into its comma or space separated patterns. A
+// separator inside braces or after a backslash belongs to the pattern, so "*.{go,md}" is
+// one pattern. An empty value gives no patterns.
 func globPatterns(glob string) []string {
-	return strings.FieldsFunc(glob, func(r rune) bool { return r == ',' || r == ' ' || r == '\t' })
+	var out []string
+	depth, start := 0, -1
+	for i := 0; i < len(glob); i++ {
+		switch c := glob[i]; {
+		case c == '\\' && i+1 < len(glob):
+			if start < 0 {
+				start = i
+			}
+			i++
+			continue
+		case c == '{':
+			depth++
+		case c == '}' && depth > 0:
+			depth--
+		case depth == 0 && (c == ',' || c == ' ' || c == '\t'):
+			if start >= 0 {
+				out = append(out, glob[start:i])
+				start = -1
+			}
+			continue
+		}
+		if start < 0 {
+			start = i
+		}
+	}
+	if start >= 0 {
+		out = append(out, glob[start:])
+	}
+	return out
+}
+
+// gitPathspecs returns the patterns of a glob value as git pathspecs. Git does not read
+// braces, so each "{a,b}" group is expanded into one pathspec per branch: "*.{go,md}"
+// gives "*.go" and "*.md".
+func gitPathspecs(glob string) []string {
+	var out []string
+	for _, p := range globPatterns(glob) {
+		out = append(out, expandBraces(p)...)
+	}
+	return out
+}
+
+// expandBraces returns the patterns the first top-level "{a,b}" group of pattern stands
+// for, each expanded in turn, so nested and repeated groups expand too. A pattern without
+// a complete group is returned as it is; an escaped brace is not a group.
+func expandBraces(pattern string) []string {
+	open, depth := -1, 0
+	for i := 0; i < len(pattern); i++ {
+		switch pattern[i] {
+		case '\\':
+			i++
+		case '{':
+			if depth == 0 {
+				open = i
+			}
+			depth++
+		case '}':
+			if depth == 0 {
+				continue
+			}
+			if depth--; depth > 0 {
+				continue
+			}
+			var out []string
+			for _, alt := range splitBranches(pattern[open+1 : i]) {
+				out = append(out, expandBraces(pattern[:open]+alt+pattern[i+1:])...)
+			}
+			return out
+		}
+	}
+	return []string{pattern}
+}
+
+// splitBranches splits the inside of a brace group at its top-level commas.
+func splitBranches(s string) []string {
+	var out []string
+	depth, start := 0, 0
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case '\\':
+			i++
+		case '{':
+			depth++
+		case '}':
+			depth--
+		case ',':
+			if depth == 0 {
+				out = append(out, s[start:i])
+				start = i + 1
+			}
+		}
+	}
+	return append(out, s[start:])
 }
 
 // parseGlob compiles a glob filter. It returns a nil matcher for an empty glob, which
@@ -41,88 +135,12 @@ func parseGlob(glob string) (*globMatcher, error) {
 	}
 	m := &globMatcher{patterns: make([]globPattern, 0, len(fields))}
 	for _, field := range fields {
-		p, err := compileGlob(field)
-		if err != nil {
-			return nil, fmt.Errorf("%q: %w", field, err)
+		if !doublestar.ValidatePattern(field) {
+			return nil, fmt.Errorf("%q: %w", field, doublestar.ErrBadPattern)
 		}
-		m.patterns = append(m.patterns, p)
+		m.patterns = append(m.patterns, globPattern{glob: field, path: strings.Contains(field, "/")})
 	}
 	return m, nil
-}
-
-// compileGlob compiles one pattern: a basename pattern when it has no slash, otherwise a
-// whole-path pattern.
-func compileGlob(pattern string) (globPattern, error) {
-	p := globPattern{path: strings.Contains(pattern, "/")}
-	body, err := globRegexp(pattern)
-	if err != nil {
-		return globPattern{}, err
-	}
-	expr := "^" + body + "$"
-	if !p.path {
-		// A basename pattern matches the last path segment at any depth.
-		expr = "^(?:.*/)?" + body + "$"
-	}
-	re, err := regexp.Compile(expr)
-	if err != nil {
-		return globPattern{}, err
-	}
-	p.re = re
-	return p, nil
-}
-
-// globRegexp translates a glob pattern to a regular expression: "**" crosses slashes,
-// "*" and "?" do not, a "[...]" class is a character class, and everything else is
-// literal. A "**/" may match no directory at all, so "**/test_*.go" matches "test_x.go"
-// too. An unterminated class is an error.
-func globRegexp(pattern string) (string, error) {
-	var b strings.Builder
-	for i := 0; i < len(pattern); i++ {
-		switch c := pattern[i]; {
-		case c == '*' && i+1 < len(pattern) && pattern[i+1] == '*':
-			i++
-			if i+1 < len(pattern) && pattern[i+1] == '/' {
-				i++
-				b.WriteString("(?:.*/)?")
-				continue
-			}
-			b.WriteString(".*")
-		case c == '*':
-			b.WriteString("[^/]*")
-		case c == '?':
-			b.WriteString("[^/]")
-		case c == '[':
-			end := strings.IndexByte(pattern[i+1:], ']')
-			if end < 0 {
-				return "", errors.New("missing ]")
-			}
-			class := pattern[i+1 : i+1+end]
-			if class == "" || class == "^" || class == "!" {
-				return "", errors.New("empty character class")
-			}
-			b.WriteString("[")
-			if class[0] == '!' {
-				// "[!x]" negates, as "[^x]" does; the "!" is not a member.
-				b.WriteByte('^')
-				class = class[1:]
-			}
-			for k := range len(class) {
-				switch ch := class[k]; ch {
-				case '\\', ']':
-					b.WriteByte('\\')
-					b.WriteByte(ch)
-				default:
-					b.WriteByte(ch)
-				}
-			}
-			b.WriteString("]")
-			i += end + 1
-		default:
-			// QuoteMeta works on bytes, so the bytes of a multi-byte rune stay together.
-			b.WriteString(regexp.QuoteMeta(pattern[i : i+1]))
-		}
-	}
-	return b.String(), nil
 }
 
 // match reports whether the root-relative slash path rel matches the filter. It is
@@ -138,7 +156,7 @@ func (m *globMatcher) match(rel string) bool {
 		if !p.path {
 			target = base
 		}
-		if p.re.MatchString(target) {
+		if doublestar.MatchUnvalidated(p.glob, target) {
 			return true
 		}
 	}

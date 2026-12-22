@@ -112,7 +112,7 @@ searches only the open buffers' unsaved text; the file-glob field narrows the Al
 `Alt+C`/`Alt+R`/`Alt+W`/`Alt+I` toggle Case, Regex, Whole and Confirm Each; `Alt+P` toggles soft wrap in the
 preview column (a long line continues on the next display row instead of being cut, and
 the session remembers the setting for the next panel); the file-glob field takes comma or
-space separated patterns (`*.go`, `src/**`); Up and Down in the search field walk the
+space separated patterns (`*.go`, `src/**`, `*.{go,md}`); Up and Down in the search field walk the
 session's earlier patterns. In the match tree,
 `Space` checks or unchecks the focused row (a file row takes all its matches), `a` checks every
 match, `n` unchecks every match, and `Enter` on a match opens it. While the result rows have
@@ -127,7 +127,7 @@ match (gvim's quickfix export; the palette's *Project Search Results in List* ro
 command), and `Ctrl+Alt+Right`/`Ctrl+Alt+Left` step through the last project search's matches from
 the editor. The command palette's *Git Grep* row runs `git grep` in the work tree and shows the
 same result list read-only, with `Alt+C` for case sensitivity and a Files field whose
-patterns are git pathspecs (validated like the project globs, then passed to git). Live Grep still searches the
+patterns are git pathspecs (validated like the project globs, brace groups expanded into one pathspec per branch, then passed to git). Live Grep still searches the
 project's files only and cannot replace.
 
 ## Changing a key

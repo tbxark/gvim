@@ -1066,7 +1066,7 @@ func (p *Panel) requery() tea.Cmd {
 	p.seq++
 	p.errText = ""
 	// The glob field is validated in both modes: project search uses the compiled matcher
-	// on its file snapshot, Git Grep passes the raw patterns as pathspecs.
+	// on its file snapshot, Git Grep passes the patterns, braces expanded, as pathspecs.
 	m, err := parseGlob(p.glob.Value())
 	if err != nil {
 		p.matcher = nil
@@ -1117,7 +1117,7 @@ func (p *Panel) searchCmd(seq int) tea.Cmd {
 		g := p.grepper
 		req := GitRequest{
 			Root: p.root, Query: query, CaseSensitive: p.modes.CaseSensitive,
-			Pathspecs: globPatterns(p.glob.Value()), Limit: p.limit,
+			Pathspecs: gitPathspecs(p.glob.Value()), Limit: p.limit,
 		}
 		if g == nil {
 			return func() tea.Msg {
